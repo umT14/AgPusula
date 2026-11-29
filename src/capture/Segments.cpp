@@ -45,6 +45,7 @@ bool validateSegment(Segment &segment, bool mayRepair, bool &repaired)
     qsizetype offset = 0;
     quint64 frames = 0;
     bool hasSection = false;
+    int interfaces = 0;
     bool hasInterface = false;
     bool littleEndian = true;
     const auto uint32 = [&littleEndian](const char *address) {
@@ -67,16 +68,23 @@ bool validateSegment(Segment &segment, bool mayRepair, bool &repaired)
             if (size < 28)
                 break;
             hasSection = true;
+            interfaces = 0;
         } else if (!hasSection) {
             break;
         } else if (type == 1) {
             if (size < 20)
                 break;
+            ++interfaces;
             hasInterface = true;
         } else if (type == 2 || type == 3 || type == 6) {
-            if (!hasInterface || size < (type == 3 ? 16u : 32u))
+            if (!interfaces || size < (type == 3 ? 16u : 32u))
                 break;
-            if (type != 3 && uint32(block + 20) > size - 32)
+            quint32 id = 0;
+            if (type == 6)
+                id = uint32(block + 8);
+            else if (type == 2)
+                id = littleEndian ? qFromLittleEndian<quint16>(block + 8) : qFromBigEndian<quint16>(block + 8);
+            if (id >= static_cast<quint32>(interfaces) || (type != 3 && uint32(block + 20) > size - 32))
                 break;
             ++frames;
         }

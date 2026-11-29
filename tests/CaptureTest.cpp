@@ -1,4 +1,5 @@
 #include "session/Session.h"
+#include "Support.h"
 
 #include <QFileInfo>
 #include <QProcess>
@@ -178,6 +179,7 @@ void CaptureTest::timedPreviewAndStop()
     QCOMPARE(session.captureError(), CaptureError::None);
     QCOMPARE(session.error(), DecodeError::None);
     QCOMPARE(session.ring().processId, 0);
+    QVERIFY(!test::processExists(pid));
     QVERIFY(session.ring().closed.size() >= 2);
     QCOMPARE(session.progress().frames, 7);
     qInfo() << "İlk önizleme" << previewMs << "ms; Durdur ile diskte" << session.progress().frames << "çerçeve";

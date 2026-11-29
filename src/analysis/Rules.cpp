@@ -65,24 +65,29 @@ void Rules::trackDns(const DecodedFrame &frame)
 void Rules::pairReply(const Key &key, quint64 responseTo)
 {
     const auto reference = byFrame_.constFind(responseTo);
-    if (reference != byFrame_.cend() && reference->flow == key.flow
-        && (key.question.isEmpty() || *reference == key)) {
+    if (key.question.isEmpty()) {
+        int candidates = 0;
+        for (auto it = pending_.cbegin(); it != pending_.cend(); ++it) {
+            if (it.key().flow == key.flow && ++candidates > 1)
+                break;
+        }
+        if (candidates == 1 && reference != byFrame_.cend() && reference->flow == key.flow)
+            match(*reference);
+        else if (candidates)
+            clearDns(DnsCoverage::Ambiguous);
+        return;
+    }
+    if (reference != byFrame_.cend() && *reference == key) {
         match(*reference);
         return;
     }
-    if (!key.question.isEmpty()) {
-        const auto target = pending_.constFind(key);
-        if (target != pending_.cend() && (!responseTo || responseTo >= target->finding.query.frame
-                                          || reference != byFrame_.cend()))
-            match(key);
+    const auto target = pending_.constFind(key);
+    if (target == pending_.cend())
         return;
-    }
-    for (auto it = pending_.cbegin(); it != pending_.cend(); ++it) {
-        if (it.key().flow == key.flow) {
-            clearDns(DnsCoverage::Ambiguous);
-            return;
-        }
-    }
+    if (responseTo && responseTo < target->finding.query.frame && reference == byFrame_.cend())
+        clearDns(DnsCoverage::Ambiguous);
+    else
+        match(key);
 }
 
 void Rules::match(const Key &key)

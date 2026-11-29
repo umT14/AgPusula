@@ -34,3 +34,10 @@ dosyasının son üç baytı kaldırılmıştır. `ornek-1500.pcapng` ve
   parçasıdır. 28 ve 30 için gerekli önceki çerçeveler ilk parçadadır.
 - `bulgusuz.pcapng`, NXDOMAIN ile yanıtlanan bir sorgu ve 8. çerçevede
   yinelenen TCP ACK içerir. İki kural için de bulgu beklenmez.
+
+## Yük sınamaları
+
+`python3 tests/generate_fixtures.py --load-dir build/yuk`, 12.000 kısa
+çerçeveli `yuk-12000.pcapng` ve bölüm sınırını aşan son çerçeveler için
+65.535 ve 47.000 baytlık çerçeveler içeren `halka-yuk.pcapng` üretir.
+`resources` testi bu kayıtları kendi geçici klasöründe üretip temizler.

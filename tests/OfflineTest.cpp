@@ -1,10 +1,9 @@
 #include "export/Csv.h"
 #include "ui/MainWindow.h"
+#include "Support.h"
 
 #include <QComboBox>
 #include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
 #include <QLineEdit>
 #include <QProcess>
 #include <QPushButton>
@@ -13,23 +12,6 @@
 #include <QtTest>
 
 using namespace agp;
-
-namespace {
-
-QJsonArray readCsv(const QString &path)
-{
-    QProcess reader;
-    reader.start(QStringLiteral(PYTHON_EXECUTABLE),
-        {QStringLiteral("-c"), QStringLiteral(
-            "import csv\nimport json\nimport sys\n"
-            "with open(sys.argv[1], encoding='utf-8', newline='') as source:\n"
-            "    print(json.dumps(list(csv.reader(source, strict=True))))\n"), path});
-    if (!reader.waitForFinished(5000) || reader.exitCode())
-        return {};
-    return QJsonDocument::fromJson(reader.readAllStandardOutput()).array();
-}
-
-} // namespace
 
 class OfflineTest : public QObject {
     Q_OBJECT
@@ -82,7 +64,7 @@ void OfflineTest::openFilterAndExport()
     QVERIFY(output.isValid());
     const auto csv = output.filePath(QStringLiteral("paketler.csv"));
     QVERIFY(window.exportVisible(csv));
-    const auto rows = readCsv(csv);
+    const auto rows = test::readCsv(csv);
     const auto *model = table->model();
     QCOMPARE(rows.size(), model->rowCount() + 1);
     QCOMPARE(rows.at(0).toArray().at(5).toString(), QStringLiteral("Açıklama"));
@@ -161,7 +143,7 @@ void OfflineTest::csvEscapingAndFailure()
     QVERIFY(output.isValid());
     const auto path = output.filePath(QStringLiteral("özet.csv"));
     QVERIFY(exportCsv(model, path));
-    const auto rows = readCsv(path);
+    const auto rows = test::readCsv(path);
     QCOMPARE(rows.size(), 2);
     QCOMPARE(rows.at(1).toArray().at(5).toString(), packet.description);
     QVERIFY(!exportCsv(model, output.filePath(QStringLiteral("olmayan/özet.csv"))));

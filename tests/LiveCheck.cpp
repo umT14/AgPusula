@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <QUdpSocket>
 #include <QtTest>
+#include <algorithm>
 
 using namespace agp;
 
@@ -16,6 +17,7 @@ class LiveCheck : public QObject {
 
 private slots:
     void controlledLoopback();
+    void deniedLoopback();
 };
 
 void LiveCheck::controlledLoopback()
@@ -40,6 +42,8 @@ void LiveCheck::controlledLoopback()
         while (dnsServer.hasPendingDatagrams()) {
             const auto query = dnsServer.receiveDatagram();
             auto reply = query.data();
+            if (reply.size() < 12)
+                continue;
             reply[2] = char(0x81);
             reply[3] = char(0x83);
             dnsServer.writeDatagram(reply, query.senderAddress(), query.senderPort());
@@ -71,6 +75,17 @@ void LiveCheck::controlledLoopback()
     });
 
     Session session(tools);
+    QList<Interface> interfaces;
+    bool listed = false;
+    connect(&session, &Session::interfacesReady, this, [&](const QList<Interface> &result, CaptureError) {
+        interfaces = result;
+        listed = true;
+    });
+    session.listInterfaces();
+    QTRY_VERIFY_WITH_TIMEOUT(listed, 9000);
+    QVERIFY(std::any_of(interfaces.cbegin(), interfaces.cend(), [&device](const Interface &interface) {
+        return interface.id == device && interface.loopback;
+    }));
     CaptureOptions options;
     options.captureFilter = QStringLiteral("host 127.0.0.1 and ((udp and port %1 and port %2) "
                                           "or (tcp and port %3 and port %4))")
@@ -139,6 +154,30 @@ void LiveCheck::controlledLoopback()
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 10000);
     QCOMPARE(session.error(), DecodeError::None);
     QCOMPARE(session.progress().frames, count);
+}
+
+void LiveCheck::deniedLoopback()
+{
+    const auto device = qEnvironmentVariable("AGPUSULA_TEST_DENIED_LOOPBACK");
+    if (device.isEmpty())
+        QSKIP("İzinsiz arayüzü AGPUSULA_TEST_DENIED_LOOPBACK ile belirtin.");
+    Session session(Tools::discover());
+    CaptureOptions options;
+    options.captureFilter = QStringLiteral("host 127.0.0.1 and udp src port 1 and dst port 1");
+    session.startCapture(device, options);
+    QTRY_VERIFY_WITH_TIMEOUT(session.state() == Session::State::Capturing || session.state() == Session::State::Review, 10000);
+    if (session.state() == Session::State::Capturing) {
+        session.stopCapture();
+        QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 10000);
+        QFAIL("Bu hesapta yakalama izni açık.");
+    }
+    QCOMPARE(session.captureError(), CaptureError::Permission);
+    QVERIFY(session.status().contains(QStringLiteral("yakalama izni yok")));
+    qInfo().noquote() << session.status();
+    session.openFile(QStringLiteral(FIXTURE_DIR "/ornek.pcapng"));
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 10000);
+    QCOMPARE(session.error(), DecodeError::None);
+    QCOMPARE(session.progress().frames, 7);
 }
 
 QTEST_GUILESS_MAIN(LiveCheck)

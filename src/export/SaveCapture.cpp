@@ -22,13 +22,29 @@ SaveCapture::~SaveCapture()
 
 void SaveCapture::run()
 {
+    for (const auto &path : sources_) {
+        if (cancelled_) {
+            result_ = SaveError::Cancelled;
+            return;
+        }
+        Segment source;
+        source.path = path;
+        bool repaired = false;
+        if (!validateSegment(source, false, repaired)) {
+            result_ = SaveError::Source;
+            return;
+        }
+    }
     QSaveFile output(destination_);
     if (!output.open(QIODevice::WriteOnly)) {
         result_ = SaveError::Destination;
         return;
     }
     constexpr qsizetype chunk = 65536;
-    const auto write = [this, &output](const QByteArray &bytes) {
+    QByteArray signature;
+    const auto write = [this, &output, &signature](const QByteArray &bytes) {
+        if (signature.size() < 4)
+            signature.append(bytes.left(4 - signature.size()));
         if (output.write(bytes) != bytes.size())
             result_ = SaveError::Destination;
     };
@@ -91,6 +107,8 @@ void SaveCapture::run()
         if (merge.state() != QProcess::NotRunning)
             loop.exec();
     }
+    if (result_ == SaveError::None && (signature != QByteArray::fromHex("0a0d0d0a") || output.pos() < 28))
+        result_ = SaveError::Source;
     if (cancelled_) {
         output.cancelWriting();
         result_ = SaveError::Cancelled;

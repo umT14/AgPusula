@@ -168,6 +168,8 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
     });
     connect(table_->selectionModel(), &QItemSelectionModel::selectionChanged,
             this, &MainWindow::showSelectedPacket);
+    connect(table_->selectionModel(), &QItemSelectionModel::currentRowChanged,
+            this, &MainWindow::showSelectedPacket);
     connect(&session_->model(), &QAbstractItemModel::modelReset, this, &MainWindow::showSelectedPacket);
     connect(session_, &Session::changed, this, &MainWindow::refresh);
     connect(session_, &Session::saveFinished, this, &MainWindow::showSaveResult);
@@ -258,7 +260,9 @@ void MainWindow::refresh()
     const auto countText = session_->isRecording()
         ? session_->ring().captured ? tr("%1 yakalanan çerçeve").arg(*session_->ring().captured)
                                      : tr("%1 çözümlenen çerçeve").arg(total)
-        : session_->hasRecording() ? tr("%1 çerçeve diskte").arg(total)
+        : session_->hasRecording() && total != session_->retainedFrames()
+            ? tr("%1 çerçeve diskte · %2 çözümlendi").arg(session_->retainedFrames()).arg(total)
+        : session_->hasRecording() ? tr("%1 çerçeve diskte").arg(session_->retainedFrames())
                                    : tr("%1 toplam çerçeve").arg(total);
     counters_->setText(tr("%1 eşleşme · %2 satır (%3) · %4")
                            .arg(filter_->rowCount()).arg(rows).arg(range, countText));
@@ -283,8 +287,8 @@ void MainWindow::refresh()
         if (!selectEvidence(frame))
             statusBar()->showMessage(tr("Çerçeve %1 yeniden yüklenemedi.").arg(frame));
     }
-    if (review && closeAfterOperation_) {
-        closeAfterOperation_ = false;
+    if (review && closeAfterRecording_) {
+        closeAfterRecording_ = false;
         QTimer::singleShot(0, this, &MainWindow::close);
     }
 }
@@ -292,11 +296,12 @@ void MainWindow::refresh()
 void MainWindow::showSelectedPacket()
 {
     const auto selection = table_->selectionModel()->selectedRows();
-    if (selection.isEmpty()) {
+    const auto viewIndex = selection.isEmpty() ? table_->currentIndex() : selection.constFirst();
+    const auto index = filter_->mapToSource(viewIndex);
+    if (!index.isValid()) {
         details_->setText(tr("Ayrıntıları görmek için bir paket seçin."));
         return;
     }
-    const auto index = filter_->mapToSource(selection.constFirst());
     const auto &packet = session_->model().packet(index.row());
     auto text = tr("Çerçeve %1 · %2\n%3\n\n%4\n%5\n\n%6 → %7\n%8 bayt")
         .arg(packet.frame).arg(protocolLabel(packet.primary), timeLabel(packet.epochNanoseconds),
@@ -404,6 +409,7 @@ void MainWindow::withRecordingDecision(std::function<void()> action)
 void MainWindow::showSaveResult(SaveError error)
 {
     auto next = std::exchange(afterSave_, {});
+    const bool closeWhenFinished = std::exchange(closeAfterSave_, false);
     if (error == SaveError::None) {
         statusBar()->showMessage(tr("Diskte kalan kayıt PCAPNG dosyasına kaydedildi."), 6000);
         if (next)
@@ -416,14 +422,19 @@ void MainWindow::showSaveResult(SaveError error)
             : tr("Kayıt bölümleri okunamadı veya birleştirilemedi. Kayıt korunuyor. Yeniden deneyebilirsiniz.");
         QMessageBox::warning(this, tr("PCAPNG kaydedilemedi"), text);
     }
+    if (closeWhenFinished)
+        QTimer::singleShot(0, this, &MainWindow::close);
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    if (session_->isRecording() || session_->state() == Session::State::Saving) {
+    if (session_->isRecording()) {
         event->ignore();
-        closeAfterOperation_ = true;
+        closeAfterRecording_ = true;
         session_->stopCapture();
+    } else if (session_->state() == Session::State::Saving) {
+        event->ignore();
+        closeAfterSave_ = true;
     } else if (session_->unsaved()) {
         event->ignore();
         withRecordingDecision([this] { QTimer::singleShot(0, this, &MainWindow::close); });

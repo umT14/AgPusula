@@ -1,0 +1,35 @@
+name: Linux doğrulaması
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  debian:
+    runs-on: ubuntu-24.04
+    container: debian:13
+    steps:
+      - name: Derleme ve sınama bağımlılıklarını kur
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git build-essential cmake ninja-build python3 \
+            qt6-base-dev qt6-translations-l10n tshark wireshark-common
+      - uses: actions/checkout@v4
+      - name: Ortamı kaydet
+        run: |
+          cat /etc/os-release
+          uname -m
+          g++ --version | head -1
+          cmake --version | head -1
+          dpkg-query -W qt6-base-dev tshark wireshark-common
+      - name: Derle ve sentetik sınamaları çalıştır
+        run: |
+          cmake -S . -B build -G Ninja -DBUILD_TESTING=ON
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure

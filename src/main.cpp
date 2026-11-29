@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QLibraryInfo>
 #include <QLocale>
+#include <QStyleHints>
 #include <QTranslator>
 #include <cstdio>
 #ifdef Q_OS_UNIX
@@ -18,6 +19,8 @@ int main(int argc, char *argv[])
     }
 #endif
     QApplication app(argc, argv);
+    app.setStyle(QStringLiteral("Fusion"));
+    app.styleHints()->setTabFocusBehavior(Qt::TabFocusAllControls);
     app.setApplicationName(QStringLiteral("AğPusula"));
     QLocale::setDefault(QLocale(QLocale::Turkish, QLocale::Turkey));
     QTranslator qtTurkish;

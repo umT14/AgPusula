@@ -1,5 +1,6 @@
 """AğPusula için sentetik Ethernet çerçeveleri üretir."""
 
+import argparse
 from pathlib import Path
 import ipaddress
 import struct
@@ -150,7 +151,18 @@ def negative_frames():
     ]
 
 
-if __name__ == "__main__":
+def write_load_fixtures(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    small = (icmp() if i % 4 == 0 else udp(50005, 4444, b"veri", identification=i)
+             for i in range(1, 12_001))
+    write_pcapng(directory / "yuk-12000.pcapng", small, step_us=1000)
+    sizes = [65_535] * 13 + [47_000, 65_535]
+    large = (udp(50005, 4444, bytes(size - 42), identification=index)
+             for index, size in enumerate(sizes * 67, 1))
+    write_pcapng(directory / "halka-yuk.pcapng", large, step_us=1000)
+
+
+def write_standard_fixtures():
     DIRECTORY.mkdir(exist_ok=True)
     example = [packet for _, packet in sample_frames()]
     write_pcapng(DIRECTORY / "ornek.pcapng", example)
@@ -169,3 +181,13 @@ if __name__ == "__main__":
         "çerçeve\tprotokol\n" + "".join(f"{i}\t{label}\n" for i, (label, _) in enumerate(labelled, 1)),
         encoding="utf-8",
     )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--load-dir", type=Path, help="Büyük sentetik yük kayıtlarının geçici klasörü")
+    args = parser.parse_args()
+    if args.load_dir:
+        write_load_fixtures(args.load_dir)
+    else:
+        write_standard_fixtures()

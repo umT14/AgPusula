@@ -71,7 +71,8 @@ private:
     QAction *saveCapture_;
     CaptureDialog *captureDialog_;
     std::function<void()> afterSave_;
-    bool closeAfterOperation_ = false;
+    bool closeAfterRecording_ = false;
+    bool closeAfterSave_ = false;
     quint64 pendingEvidence_ = 0;
     std::unique_ptr<QTemporaryDir> example_;
 };

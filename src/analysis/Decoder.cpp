@@ -297,6 +297,10 @@ private:
             finish(DecodeError::MergeFailed);
         } else {
             const auto error = diagnostic_.toLower();
+            if (readerCode_ && error.contains("available options for field output")) {
+                finish(DecodeError::UnsupportedTool);
+                return;
+            }
             const bool corrupt = progress_.missingRows || skippingLine_ || !partial_.isEmpty()
                 || (request_.expectedFrames && *request_.expectedFrames != progress_.frames)
                 || error.contains("cut short") || error.contains("truncated");

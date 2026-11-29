@@ -33,6 +33,7 @@ public:
     bool isRecording() const;
     bool hasRecording() const { return !retained_.isEmpty(); }
     bool unsaved() const { return unsaved_; }
+    quint64 retainedFrames() const;
     QString status() const;
     QString retentionStatus() const;
 

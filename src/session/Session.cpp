@@ -23,6 +23,14 @@ bool Session::isRecording() const
     return state_ == State::Starting || state_ == State::Capturing || state_ == State::Stopping;
 }
 
+quint64 Session::retainedFrames() const
+{
+    quint64 count = 0;
+    for (const auto &segment : retained_)
+        count += segment.frames;
+    return count;
+}
+
 void Session::clear()
 {
     ++job_;
@@ -78,12 +86,8 @@ void Session::read(FrameRange range, ReadKind kind)
     request.collectFindings = kind != ReadKind::Window;
     request.segments = segmentPaths(retained_);
     request.completeScope = !ring_.gap && captureError_ == CaptureError::None;
-    if (!retained_.isEmpty()) {
-        quint64 frames = 0;
-        for (const auto &segment : retained_)
-            frames += segment.frames;
-        request.expectedFrames = frames;
-    }
+    if (!retained_.isEmpty())
+        request.expectedFrames = retainedFrames();
     decoder_.start(std::move(request));
     emit changed();
 }
