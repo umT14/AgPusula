@@ -28,6 +28,8 @@ struct Packet {
     QString description;
     quint16 sourcePort = 0;
     quint16 destinationPort = 0;
+    quint64 rotation = 0;
+    quint64 segmentFrame = 0;
 };
 
 QString protocolLabel(Protocol protocol);

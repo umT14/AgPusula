@@ -2,9 +2,11 @@
 
 #include "export/Csv.h"
 #include "model/PacketFilter.h"
+#include "ui/CaptureDialog.h"
 #include "ui/FindingsPanel.h"
 
 #include <QComboBox>
+#include <QCloseEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -19,6 +21,7 @@
 #include <QTableView>
 #include <QTabWidget>
 #include <QTextBrowser>
+#include <QTimer>
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -36,8 +39,8 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
       filter_(new PacketFilter(this)), table_(new QTableView), presets_(new QComboBox),
       protocol_(new QComboBox), search_(new QLineEdit), source_(new QLabel),
       details_(new QLabel), findings_(new FindingsPanel), inspection_(new QTabWidget),
-      counters_(new QLabel), previous_(new QPushButton(tr("Önceki aralık"))),
-      next_(new QPushButton(tr("Sonraki aralık")))
+      counters_(new QLabel), retention_(new QLabel), previous_(new QPushButton(tr("Önceki aralık"))),
+      next_(new QPushButton(tr("Sonraki aralık"))), captureDialog_(new CaptureDialog(session_, this))
 {
     setWindowTitle(tr("AğPusula"));
     resize(1190, 680);
@@ -61,12 +64,16 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
 
     auto *actions = addToolBar(tr("Yakalama işlemleri"));
     actions->setMovable(false);
-    auto *open = actions->addAction(tr("Dosya aç…"), this, &MainWindow::chooseCapture);
-    open->setShortcut(QKeySequence::Open);
-    actions->addAction(tr("Örneği aç"), this, &MainWindow::openExample);
+    open_ = actions->addAction(tr("Dosya aç…"), this, &MainWindow::chooseCapture);
+    open_->setShortcut(QKeySequence::Open);
+    exampleAction_ = actions->addAction(tr("Örneği aç"), this, &MainWindow::openExample);
+    live_ = actions->addAction(tr("Canlı yakalama…"), captureDialog_, &CaptureDialog::showSetup);
+    stop_ = actions->addAction(tr("Durdur"), session_, &Session::stopCapture);
     cancel_ = actions->addAction(tr("Okumayı iptal et"), session_, &Session::cancel);
     actions->addSeparator();
     csv_ = actions->addAction(tr("Görünenleri CSV’ye aktar…"), this, &MainWindow::chooseCsv);
+    saveCapture_ = actions->addAction(tr("Yakalamayı PCAPNG olarak kaydet…"), this, [this] { chooseCaptureSave(); });
+    saveCapture_->setShortcut(QKeySequence::Save);
 
     presets_->setObjectName(QStringLiteral("presetFilter"));
     presets_->addItems({tr("Tüm trafik"), tr("DNS"), tr("Web (HTTP/TLS)")});
@@ -121,6 +128,8 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
 
     source_->setTextFormat(Qt::PlainText);
     source_->setFont(titleFont);
+    retention_->setWordWrap(true);
+    retention_->setTextFormat(Qt::PlainText);
     counters_->setObjectName(QStringLiteral("packetCounters"));
     previous_->setObjectName(QStringLiteral("previousWindow"));
     next_->setObjectName(QStringLiteral("nextWindow"));
@@ -136,6 +145,7 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
     layout->addLayout(filters);
     layout->addWidget(split, 1);
     layout->addLayout(navigation);
+    layout->addWidget(retention_);
     setCentralWidget(central);
     setTabOrder(presets_, protocol_);
     setTabOrder(protocol_, search_);
@@ -160,6 +170,13 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
             this, &MainWindow::showSelectedPacket);
     connect(&session_->model(), &QAbstractItemModel::modelReset, this, &MainWindow::showSelectedPacket);
     connect(session_, &Session::changed, this, &MainWindow::refresh);
+    connect(session_, &Session::saveFinished, this, &MainWindow::showSaveResult);
+    connect(captureDialog_, &CaptureDialog::startRequested, this, [this](const QString &name) {
+        withRecordingDecision([this, name] {
+            pendingEvidence_ = 0;
+            session_->startCapture(name);
+        });
+    });
     connect(session_, &Session::findingsChanged, this, [this](bool available) {
         const auto &report = session_->findings();
         findings_->setReport(report, session_->progress().time, available);
@@ -178,8 +195,10 @@ void MainWindow::openCapture(const QString &path)
 {
     if (path.isEmpty())
         return;
-    pendingEvidence_ = 0;
-    session_->openFile(path);
+    withRecordingDecision([this, path] {
+        pendingEvidence_ = 0;
+        session_->openFile(path);
+    });
 }
 
 void MainWindow::openExample()
@@ -232,10 +251,29 @@ void MainWindow::refresh()
     const bool review = session_->state() == Session::State::Review;
     const auto range = rows ? tr("%1–%2").arg(first).arg(last) : tr("—");
     const auto name = QFileInfo(session_->path()).fileName();
-    source_->setText(name.isEmpty() ? tr("Paketler") : name);
-    counters_->setText(tr("%1 eşleşme · %2 satır (%3) · %4 toplam çerçeve")
-                           .arg(filter_->rowCount()).arg(rows).arg(range).arg(total));
-    cancel_->setEnabled(session_->state() == Session::State::Reading);
+    const auto device = session_->interface();
+    const auto state = session_->state();
+    source_->setText(!device.isEmpty() ? tr("Canlı yakalama · %1").arg(device)
+                   : name.isEmpty() ? tr("Paketler") : name);
+    const auto countText = session_->isRecording()
+        ? session_->ring().captured ? tr("%1 yakalanan çerçeve").arg(*session_->ring().captured)
+                                     : tr("%1 çözümlenen çerçeve").arg(total)
+        : session_->hasRecording() ? tr("%1 çerçeve diskte").arg(total)
+                                   : tr("%1 toplam çerçeve").arg(total);
+    counters_->setText(tr("%1 eşleşme · %2 satır (%3) · %4")
+                           .arg(filter_->rowCount()).arg(rows).arg(range, countText));
+    const auto interval = session_->retentionStatus();
+    retention_->setText(interval);
+    retention_->setVisible(!interval.isEmpty());
+    const bool saving = state == Session::State::Saving;
+    const bool canReplace = !session_->isRecording() && !saving;
+    open_->setEnabled(canReplace);
+    exampleAction_->setEnabled(canReplace);
+    live_->setEnabled(!saving);
+    stop_->setEnabled(state == Session::State::Starting || state == Session::State::Capturing);
+    cancel_->setText(saving ? tr("Kaydetmeyi iptal et") : tr("Okumayı iptal et"));
+    cancel_->setEnabled(state == Session::State::Reading || saving);
+    saveCapture_->setEnabled(review && session_->hasRecording());
     csv_->setEnabled(filter_->rowCount() > 0);
     previous_->setEnabled(review && first > 1);
     next_->setEnabled(review && last && last < total);
@@ -244,6 +282,10 @@ void MainWindow::refresh()
         const auto frame = std::exchange(pendingEvidence_, 0);
         if (!selectEvidence(frame))
             statusBar()->showMessage(tr("Çerçeve %1 yeniden yüklenemedi.").arg(frame));
+    }
+    if (review && closeAfterOperation_) {
+        closeAfterOperation_ = false;
+        QTimer::singleShot(0, this, &MainWindow::close);
     }
 }
 
@@ -264,6 +306,8 @@ void MainWindow::showSelectedPacket()
         text += tr("\nBağlantı noktaları %1 → %2").arg(packet.sourcePort).arg(packet.destinationPort);
     if (packet.capturedLength < packet.length)
         text += tr("\nYakalanan bölüm %1 bayt.").arg(packet.capturedLength);
+    if (packet.rotation)
+        text += tr("\nÖnizleme bölümü %1 · Çerçeve %2").arg(packet.rotation).arg(packet.segmentFrame);
     details_->setText(text);
 }
 
@@ -314,6 +358,80 @@ bool MainWindow::selectEvidence(quint64 frame)
     inspection_->setCurrentIndex(0);
     table_->setFocus();
     return true;
+}
+
+bool MainWindow::chooseCaptureSave()
+{
+    const auto interval = session_->retentionStatus();
+    QFileDialog dialog(this, tr("Yakalamayı PCAPNG olarak kaydet"), QStringLiteral("yakalama.pcapng"),
+                       tr("PCAPNG kaydı (*.pcapng)"));
+    dialog.setOption(QFileDialog::DontUseNativeDialog);
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDefaultSuffix(QStringLiteral("pcapng"));
+    if (!interval.isEmpty())
+        dialog.setLabelText(QFileDialog::FileName, interval + tr("\nDosya adı"));
+    if (dialog.exec() != QDialog::Accepted)
+        return false;
+    if (session_->saveCapture(dialog.selectedFiles().constFirst()))
+        return true;
+    QMessageBox::warning(this, tr("Kayıt başlatılamadı"), tr("Başka bir konum seçip yeniden deneyin."));
+    return false;
+}
+
+void MainWindow::withRecordingDecision(std::function<void()> action)
+{
+    if (!session_->unsaved()) {
+        action();
+        return;
+    }
+    QMessageBox prompt(QMessageBox::Question, tr("Kaydedilmemiş yakalama"),
+        tr("Diskte kalan yakalama saklansın mı?\n%1").arg(session_->retentionStatus()),
+        QMessageBox::NoButton, this);
+    auto *save = prompt.addButton(tr("PCAPNG olarak kaydet"), QMessageBox::AcceptRole);
+    auto *discard = prompt.addButton(tr("Yakalamayı at"), QMessageBox::DestructiveRole);
+    auto *back = prompt.addButton(tr("Vazgeç"), QMessageBox::RejectRole);
+    prompt.setDefaultButton(save);
+    prompt.setEscapeButton(back);
+    prompt.exec();
+    if (prompt.clickedButton() == discard) {
+        session_->discardRecording();
+        action();
+    } else if (prompt.clickedButton() == save && chooseCaptureSave()) {
+        afterSave_ = std::move(action);
+    }
+}
+
+void MainWindow::showSaveResult(SaveError error)
+{
+    auto next = std::exchange(afterSave_, {});
+    if (error == SaveError::None) {
+        statusBar()->showMessage(tr("Diskte kalan kayıt PCAPNG dosyasına kaydedildi."), 6000);
+        if (next)
+            next();
+    } else if (error == SaveError::Cancelled) {
+        statusBar()->showMessage(tr("Kaydetme iptal edildi. Kayıt yeniden kaydedilebilir."), 6000);
+    } else {
+        const auto text = error == SaveError::Destination
+            ? tr("Hedefe yazılamadı. Yazma iznini ve boş disk alanını kontrol edip yeniden deneyin.")
+            : tr("Kayıt bölümleri okunamadı veya birleştirilemedi. Kayıt korunuyor. Yeniden deneyebilirsiniz.");
+        QMessageBox::warning(this, tr("PCAPNG kaydedilemedi"), text);
+    }
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    if (session_->isRecording() || session_->state() == Session::State::Saving) {
+        event->ignore();
+        closeAfterOperation_ = true;
+        session_->stopCapture();
+    } else if (session_->unsaved()) {
+        event->ignore();
+        withRecordingDecision([this] { QTimer::singleShot(0, this, &MainWindow::close); });
+    } else {
+        session_->cancel();
+        captureDialog_->close();
+        QMainWindow::closeEvent(event);
+    }
 }
 
 } // namespace agp

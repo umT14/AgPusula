@@ -23,6 +23,7 @@ public:
     const Packet &packet(int row) const;
     int rowForFrame(quint64 frame) const;
     void append(QList<Packet> packets);
+    void expireBefore(quint64 rotation);
     void clear();
 
 private:

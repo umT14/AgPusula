@@ -4,9 +4,19 @@
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QTranslator>
+#include <cstdio>
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_UNIX
+    if (::geteuid() == 0) {
+        std::fputs("AğPusula’yı normal kullanıcı hesabınızla başlatın.\n", stderr);
+        return 1;
+    }
+#endif
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("AğPusula"));
     QLocale::setDefault(QLocale(QLocale::Turkish, QLocale::Turkey));

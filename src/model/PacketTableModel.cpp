@@ -89,4 +89,16 @@ void PacketTableModel::clear()
     endResetModel();
 }
 
+void PacketTableModel::expireBefore(quint64 rotation)
+{
+    const auto first = std::lower_bound(packets_.cbegin(), packets_.cend(), rotation,
+        [](const Packet &packet, quint64 value) { return packet.rotation < value; });
+    const auto count = first - packets_.cbegin();
+    if (count) {
+        beginRemoveRows({}, 0, static_cast<int>(count) - 1);
+        packets_.remove(0, count);
+        endRemoveRows();
+    }
+}
+
 } // namespace agp

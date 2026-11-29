@@ -29,6 +29,9 @@ struct DecodeRequest {
     QString path;
     FrameRange window;
     bool collectFindings = true;
+    QStringList segments;
+    bool completeScope = true;
+    std::optional<quint64> expectedFrames;
 };
 
 struct DecodeProgress {
@@ -38,7 +41,7 @@ struct DecodeProgress {
     TimeRange time;
 };
 
-enum class DecodeError { None, Cancelled, MissingTool, UnsupportedTool, OpenFailed, Damaged, Crashed, Timeout };
+enum class DecodeError { None, Cancelled, MissingTool, UnsupportedTool, OpenFailed, Damaged, Crashed, Timeout, MergeFailed };
 
 struct DecodeResult {
     DecodeProgress progress;
@@ -53,7 +56,7 @@ class Decoder final : public QObject {
     Q_OBJECT
 
 public:
-    explicit Decoder(QString tshark, QObject *parent = nullptr);
+    explicit Decoder(QString tshark, QString mergecap = {}, QObject *parent = nullptr);
     ~Decoder() override;
 
     void start(DecodeRequest request);

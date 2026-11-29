@@ -13,7 +13,10 @@ add_library(agpusula_core STATIC
     src/analysis/Fields.cpp
     src/analysis/Decoder.cpp
     src/analysis/Rules.cpp
+    src/capture/Capture.cpp
+    src/capture/Segments.cpp
     src/export/Csv.cpp
+    src/export/SaveCapture.cpp
     src/model/PacketFilter.cpp
     src/model/PacketTableModel.cpp
     src/session/Session.cpp
@@ -22,7 +25,7 @@ add_library(agpusula_core STATIC
 target_include_directories(agpusula_core PUBLIC src)
 target_link_libraries(agpusula_core PUBLIC Qt6::Core)
 
-add_library(agpusula_ui STATIC src/ui/MainWindow.cpp src/ui/FindingsPanel.cpp)
+add_library(agpusula_ui STATIC src/ui/MainWindow.cpp src/ui/FindingsPanel.cpp src/ui/CaptureDialog.cpp)
 target_link_libraries(agpusula_ui PUBLIC agpusula_core Qt6::Widgets)
 qt_add_resources(agpusula_ui "sample_capture"
     PREFIX "/ornek" BASE tests/fixtures FILES tests/fixtures/etiketler-30.pcapng)
@@ -37,7 +40,7 @@ set_target_properties(AgPusula PROPERTIES
 
 include(CTest)
 if(BUILD_TESTING)
-    find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Test Network)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
     function(add_agpusula_test name source)
@@ -53,4 +56,8 @@ if(BUILD_TESTING)
     add_agpusula_test(smoke tests/SmokeTest.cpp)
     add_agpusula_test(offline tests/OfflineTest.cpp)
     add_agpusula_test(findings tests/FindingsTest.cpp)
+    add_agpusula_test(capture tests/CaptureTest.cpp)
+
+    add_executable(agpusula_livecheck tests/LiveCheck.cpp)
+    target_link_libraries(agpusula_livecheck PRIVATE agpusula_core Qt6::Test Qt6::Network)
 endif()

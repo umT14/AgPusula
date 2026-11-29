@@ -5,9 +5,11 @@
 #include <QMainWindow>
 #include <QTemporaryDir>
 #include <memory>
+#include <functional>
 
 class QAction;
 class QComboBox;
+class QCloseEvent;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -18,6 +20,7 @@ namespace agp {
 
 class PacketFilter;
 class FindingsPanel;
+class CaptureDialog;
 
 class MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -29,6 +32,9 @@ public:
     void openExample();
     bool exportVisible(const QString &path) const;
 
+protected:
+    void closeEvent(QCloseEvent *event) override;
+
 private:
     void chooseCapture();
     void chooseCsv();
@@ -38,6 +44,9 @@ private:
     void loadNext();
     void showEvidence(quint64 frame);
     bool selectEvidence(quint64 frame);
+    bool chooseCaptureSave();
+    void withRecordingDecision(std::function<void()> action);
+    void showSaveResult(SaveError error);
 
     Session *session_;
     PacketFilter *filter_;
@@ -50,10 +59,19 @@ private:
     FindingsPanel *findings_;
     QTabWidget *inspection_;
     QLabel *counters_;
+    QLabel *retention_;
     QPushButton *previous_;
     QPushButton *next_;
     QAction *cancel_;
     QAction *csv_;
+    QAction *open_;
+    QAction *exampleAction_;
+    QAction *live_;
+    QAction *stop_;
+    QAction *saveCapture_;
+    CaptureDialog *captureDialog_;
+    std::function<void()> afterSave_;
+    bool closeAfterOperation_ = false;
     quint64 pendingEvidence_ = 0;
     std::unique_ptr<QTemporaryDir> example_;
 };

@@ -1,6 +1,7 @@
 #include "analysis/Decoder.h"
 
 #include "analysis/Fields.h"
+#include "capture/Segments.h"
 #include "session/Tools.h"
 
 #include <QProcess>
@@ -20,8 +21,8 @@ struct DecodeFlow {
 
 class DecodeWorker final : public QObject {
 public:
-    DecodeWorker(Decoder *owner, QString tshark)
-        : owner_(owner), tshark_(std::move(tshark)), process_(new QProcess(this)),
+    DecodeWorker(Decoder *owner, QString tshark, QString mergecap)
+        : owner_(owner), tshark_(std::move(tshark)), mergecap_(std::move(mergecap)),
           idleTimer_(new QTimer(this)), batchTimer_(new QTimer(this))
     {
         idleTimer_->setSingleShot(true);
@@ -30,16 +31,9 @@ public:
         batchTimer_->setInterval(75);
         connect(idleTimer_, &QTimer::timeout, this, [this] {
             forcedError_ = DecodeError::Timeout;
-            process_->kill();
+            killChildren();
         });
         connect(batchTimer_, &QTimer::timeout, this, [this] { publish(); });
-        connect(process_, &QProcess::readyReadStandardOutput, this, [this] { readOutput(); });
-        connect(process_, &QProcess::readyReadStandardError, this, [this] { readError(); });
-        connect(process_, &QProcess::finished, this, &DecodeWorker::processFinished);
-        connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart)
-                finish(DecodeError::MissingTool);
-        });
     }
 
     void start(DecodeRequest request, std::shared_ptr<DecodeFlow> flow)
@@ -65,8 +59,8 @@ public:
 
     void cancel(const std::shared_ptr<DecodeFlow> &flow)
     {
-        if (flow_ == flow && flow_ && process_->state() != QProcess::NotRunning)
-            process_->kill();
+        if (flow_ == flow && flow_)
+            killChildren();
     }
 
     void discard()
@@ -75,11 +69,8 @@ public:
         batchTimer_->stop();
         flow_.reset();
         pending_.clear();
-        if (process_->state() != QProcess::NotRunning) {
-            const QSignalBlocker blocker(process_);
-            process_->kill();
-            process_->waitForFinished(1000);
-        }
+        releaseProcess(merge_);
+        releaseProcess(process_);
     }
 
 private:
@@ -88,8 +79,40 @@ private:
     static constexpr qsizetype ReadChunk = 16384;
     static constexpr qsizetype MaxLineSize = 131072;
 
+    static void releaseProcess(QProcess *&child)
+    {
+        if (!child)
+            return;
+        if (child->state() != QProcess::NotRunning) {
+            const QSignalBlocker blocker(child);
+            child->kill();
+            child->waitForFinished(1000);
+        }
+        child->deleteLater();
+        child = nullptr;
+    }
+
+    void killChildren()
+    {
+        if (merge_ && merge_->state() != QProcess::NotRunning)
+            merge_->kill();
+        if (process_ && process_->state() != QProcess::NotRunning)
+            process_->kill();
+    }
+
     void launch(Phase phase, const QStringList &arguments)
     {
+        releaseProcess(process_);
+        process_ = new QProcess(this);
+        connect(process_, &QProcess::readyReadStandardOutput, this, &DecodeWorker::readOutput);
+        connect(process_, &QProcess::readyReadStandardError, this, &DecodeWorker::readError);
+        connect(process_, &QProcess::finished, this, &DecodeWorker::processFinished);
+        connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) {
+                releaseProcess(merge_);
+                finish(DecodeError::MissingTool);
+            }
+        });
         phase_ = phase;
         partial_.clear();
         diagnostic_.clear();
@@ -97,12 +120,36 @@ private:
         configureTool(*process_, tshark_);
         process_->setArguments(arguments);
         idleTimer_->start();
+        if (phase == Phase::Decode && request_.segments.size() > 1) {
+            merge_ = new QProcess(this);
+            mergeDone_ = decodeDone_ = mergeOk_ = false;
+            connect(merge_, &QProcess::readyReadStandardError, this, [this] {
+                merge_->readAllStandardError();
+            });
+            connect(merge_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+                mergeFinished(!code && status == QProcess::NormalExit);
+            });
+            connect(merge_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart)
+                    mergeFinished(false);
+            });
+            configureTool(*merge_, mergecap_);
+            merge_->setArguments(orderedMergeArguments(request_.segments));
+            merge_->setStandardOutputProcess(process_);
+            merge_->start();
+        }
         process_->start(QIODevice::ReadOnly);
     }
 
     void decode()
     {
-        launch(Phase::Decode, decodeArguments(request_.path));
+        if (request_.segments.size() > 1 && mergecap_.isEmpty()) {
+            finish(DecodeError::MergeFailed);
+            return;
+        }
+        const auto path = request_.segments.isEmpty() ? request_.path
+            : request_.segments.size() == 1 ? request_.segments.constFirst() : QStringLiteral("-");
+        launch(Phase::Decode, decodeArguments(path));
     }
 
     void readOutput()
@@ -202,7 +249,15 @@ private:
             return;
         readOutput();
         readError();
-        if (forcedError_ != DecodeError::None) {
+        if (phase_ == Phase::Decode) {
+            decodeDone_ = true;
+            readerCode_ = exitCode;
+            readerStatus_ = exitStatus;
+            if (!merge_ || mergeDone_)
+                finishDecode();
+            else if (exitStatus == QProcess::CrashExit || exitCode)
+                merge_->kill();
+        } else if (forcedError_ != DecodeError::None) {
             finish(forcedError_);
         } else if (flow_->cancelled) {
             finish(DecodeError::Cancelled);
@@ -215,16 +270,38 @@ private:
         } else if (phase_ == Phase::Fields && !exitCode && unverifiedFields_.isEmpty()) {
             verified_ = true;
             decode();
-        } else if (phase_ != Phase::Decode) {
+        } else {
             versionRecognized_ = false;
             unverifiedFields_.clear();
             finish(DecodeError::UnsupportedTool);
+        }
+    }
+
+    void mergeFinished(bool ok)
+    {
+        mergeDone_ = true;
+        mergeOk_ = ok;
+        if (decodeDone_)
+            finishDecode();
+    }
+
+    void finishDecode()
+    {
+        if (forcedError_ != DecodeError::None) {
+            finish(forcedError_);
+        } else if (flow_->cancelled) {
+            finish(DecodeError::Cancelled);
+        } else if (readerStatus_ == QProcess::CrashExit) {
+            finish(DecodeError::Crashed);
+        } else if (merge_ && !mergeOk_) {
+            finish(DecodeError::MergeFailed);
         } else {
             const auto error = diagnostic_.toLower();
             const bool corrupt = progress_.missingRows || skippingLine_ || !partial_.isEmpty()
-                || error.contains("cut short") || error.contains("truncated") || error.contains("corrupt");
-            finish(corrupt || (exitCode && progress_.frames) ? DecodeError::Damaged :
-                   exitCode ? DecodeError::OpenFailed : DecodeError::None);
+                || (request_.expectedFrames && *request_.expectedFrames != progress_.frames)
+                || error.contains("cut short") || error.contains("truncated");
+            finish(corrupt || (readerCode_ && progress_.frames) ? DecodeError::Damaged :
+                   readerCode_ ? DecodeError::OpenFailed : DecodeError::None);
         }
     }
 
@@ -234,7 +311,7 @@ private:
         publish();
         if (flow_->cancelled)
             error = DecodeError::Cancelled;
-        const bool complete = error == DecodeError::None && !progress_.truncatedFrames;
+        const bool complete = request_.completeScope && error == DecodeError::None && !progress_.truncatedFrames;
         auto findings = rules_.finish(complete);
         rules_ = {};
         QMetaObject::invokeMethod(owner_, [owner = owner_, id = request_.id,
@@ -242,11 +319,14 @@ private:
             emit owner->completed(id, result);
         }, Qt::QueuedConnection);
         flow_.reset();
+        releaseProcess(merge_);
     }
 
     Decoder *owner_;
     QString tshark_;
-    QProcess *process_;
+    QString mergecap_;
+    QProcess *process_ = nullptr;
+    QProcess *merge_ = nullptr;
     QTimer *idleTimer_;
     QTimer *batchTimer_;
     DecodeRequest request_;
@@ -262,6 +342,11 @@ private:
     bool versionRecognized_ = false;
     bool verified_ = false;
     bool skippingLine_ = false;
+    bool mergeDone_ = false;
+    bool mergeOk_ = false;
+    bool decodeDone_ = false;
+    int readerCode_ = 0;
+    QProcess::ExitStatus readerStatus_ = QProcess::NormalExit;
 };
 
 void TimeRange::include(qint64 time)
@@ -275,8 +360,8 @@ void TimeRange::include(qint64 time)
     }
 }
 
-Decoder::Decoder(QString tshark, QObject *parent)
-    : QObject(parent), worker_(new DecodeWorker(this, std::move(tshark)))
+Decoder::Decoder(QString tshark, QString mergecap, QObject *parent)
+    : QObject(parent), worker_(new DecodeWorker(this, std::move(tshark), std::move(mergecap)))
 {
     worker_->moveToThread(&thread_);
     connect(&thread_, &QThread::finished, worker_, &QObject::deleteLater);
