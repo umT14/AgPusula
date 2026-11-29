@@ -37,11 +37,12 @@ set_target_properties(AgPusula PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER "org.agpusula.desktop"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
 )
+install(TARGETS AgPusula BUNDLE DESTINATION . RUNTIME DESTINATION bin)
 
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test Network)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 
     function(add_agpusula_test name source)
         add_executable(agpusula_${name} ${source})

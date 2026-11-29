@@ -39,7 +39,9 @@ private slots:
     void keyboardFlow();
 
 private:
+    bool prepareLoadFixtures();
     QTemporaryDir files_;
+    bool fixturesReady_ = false;
 };
 
 void ResourceTest::initTestCase()
@@ -47,15 +49,23 @@ void ResourceTest::initTestCase()
     QVERIFY(files_.isValid());
     QApplication::setStyle(QStringLiteral("Fusion"));
     QApplication::styleHints()->setTabFocusBehavior(Qt::TabFocusAllControls);
+}
+
+bool ResourceTest::prepareLoadFixtures()
+{
+    if (fixturesReady_)
+        return true;
     QProcess generator;
     generator.start(QStringLiteral(PYTHON_EXECUTABLE), {QStringLiteral(GENERATOR_SCRIPT),
                      QStringLiteral("--load-dir"), files_.path()});
-    QVERIFY(generator.waitForFinished(15000));
-    QCOMPARE(generator.exitCode(), 0);
+    fixturesReady_ = generator.waitForFinished(15000) && generator.exitStatus() == QProcess::NormalExit
+        && generator.exitCode() == 0;
+    return fixturesReady_;
 }
 
 void ResourceTest::packetLimitAndCsvDuringUpdates()
 {
+    QVERIFY(prepareLoadFixtures());
     MainWindow window;
     window.show();
     auto *session = window.findChild<Session *>();
@@ -106,6 +116,7 @@ void ResourceTest::packetLimitAndCsvDuringUpdates()
 
 void ResourceTest::fullRing()
 {
+    QVERIFY(prepareLoadFixtures());
     const auto tools = Tools::discover();
     Session session(tools);
     CaptureOptions options;
