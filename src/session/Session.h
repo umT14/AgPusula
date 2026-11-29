@@ -18,6 +18,7 @@ public:
     PacketTableModel &model() { return model_; }
     const QString &path() const { return path_; }
     const DecodeProgress &progress() const { return progress_; }
+    const Findings &findings() const { return findings_; }
     DecodeError error() const { return error_; }
     QString status() const;
 
@@ -27,6 +28,7 @@ public:
 
 signals:
     void changed();
+    void findingsChanged(bool available);
 
 private:
     void read(FrameRange range, bool initial);
@@ -38,6 +40,7 @@ private:
     quint64 job_ = 0;
     State state_ = State::Empty;
     DecodeProgress progress_;
+    Findings findings_;
     DecodeError error_ = DecodeError::None;
     bool initial_ = true;
     bool receivedRows_ = false;

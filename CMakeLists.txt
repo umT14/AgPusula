@@ -12,6 +12,7 @@ add_library(agpusula_core STATIC
     src/analysis/Packet.cpp
     src/analysis/Fields.cpp
     src/analysis/Decoder.cpp
+    src/analysis/Rules.cpp
     src/export/Csv.cpp
     src/model/PacketFilter.cpp
     src/model/PacketTableModel.cpp
@@ -21,8 +22,10 @@ add_library(agpusula_core STATIC
 target_include_directories(agpusula_core PUBLIC src)
 target_link_libraries(agpusula_core PUBLIC Qt6::Core)
 
-add_library(agpusula_ui STATIC src/ui/MainWindow.cpp)
+add_library(agpusula_ui STATIC src/ui/MainWindow.cpp src/ui/FindingsPanel.cpp)
 target_link_libraries(agpusula_ui PUBLIC agpusula_core Qt6::Widgets)
+qt_add_resources(agpusula_ui "sample_capture"
+    PREFIX "/ornek" BASE tests/fixtures FILES tests/fixtures/etiketler-30.pcapng)
 
 add_executable(AgPusula MACOSX_BUNDLE src/main.cpp)
 target_link_libraries(AgPusula PRIVATE agpusula_ui)
@@ -49,4 +52,5 @@ if(BUILD_TESTING)
 
     add_agpusula_test(smoke tests/SmokeTest.cpp)
     add_agpusula_test(offline tests/OfflineTest.cpp)
+    add_agpusula_test(findings tests/FindingsTest.cpp)
 endif()

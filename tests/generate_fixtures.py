@@ -114,6 +114,42 @@ def sample_frames(flow_offset=0):
     ]
 
 
+def labelled_frames():
+    missing = udp(51001, 53, dns("yanitsiz.test", 0x11))
+    repeated = tcp(51003, 4242, 1000, 0x18, b"ornek veri", ack=2000)
+    ordinary = [entry for index in range(3) for entry in sample_frames(100 + index * 5)[1:]]
+    return [
+        ("DNS", missing),
+        ("DNS", udp(51002, 53, dns("gec.test", 0x22))),
+        ("DNS", udp(51002, 53, dns("eslesen.test", 0x22))),
+        ("DNS", udp(53, 51002, dns("eslesen.test", 0x22, True), reply=True)),
+        ("TCP", repeated),
+        ("DNS", missing),
+        *ordinary,
+        ("UDP", udp(51004, 4444, b"bir")),
+        ("ICMP", icmp()),
+        ("Diğer", arp()),
+        ("DNS", udp(53, 51002, dns("gec.test", 0x22, True), reply=True)),
+        ("Diğer", arp()),
+        ("TCP", repeated),
+    ]
+
+
+def negative_frames():
+    source, target = 51005, 4242
+    ack = tcp(target, source, 2001, 0x10, reply=True, ack=1004)
+    return [
+        udp(51000, 53, dns("yanit.test", 0x33)),
+        udp(53, 51000, dns("yanit.test", 0x33, True), reply=True),
+        tcp(source, target, 1000, 0x02),
+        tcp(target, source, 2000, 0x12, reply=True, ack=1001),
+        tcp(source, target, 1001, 0x10, ack=2001),
+        tcp(source, target, 1001, 0x18, b"abc", ack=2001),
+        ack,
+        ack,
+    ]
+
+
 if __name__ == "__main__":
     DIRECTORY.mkdir(exist_ok=True)
     example = [packet for _, packet in sample_frames()]
@@ -123,3 +159,13 @@ if __name__ == "__main__":
     sequence = [packet for index in range(286) for _, packet in sample_frames(index * 5)]
     write_pcapng(DIRECTORY / "ornek-1500.pcapng", sequence[:1500], step_us=1000)
     write_pcapng(DIRECTORY / "pencere-2001.pcapng", sequence[:2001], step_us=1000)
+    labelled = labelled_frames()
+    packets = [packet for _, packet in labelled]
+    write_pcapng(DIRECTORY / "etiketler-30.pcapng", packets)
+    write_pcapng(DIRECTORY / "sinir-a.pcapng", packets[:15])
+    write_pcapng(DIRECTORY / "sinir-b.pcapng", packets[15:], first_id=16)
+    write_pcapng(DIRECTORY / "bulgusuz.pcapng", negative_frames())
+    (DIRECTORY / "etiketler-30.tsv").write_text(
+        "çerçeve\tprotokol\n" + "".join(f"{i}\t{label}\n" for i, (label, _) in enumerate(labelled, 1)),
+        encoding="utf-8",
+    )

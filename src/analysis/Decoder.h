@@ -1,6 +1,6 @@
 #pragma once
 
-#include "analysis/Packet.h"
+#include "analysis/Rules.h"
 
 #include <QList>
 #include <QObject>
@@ -28,6 +28,7 @@ struct DecodeRequest {
     quint64 id = 0;
     QString path;
     FrameRange window;
+    bool collectFindings = true;
 };
 
 struct DecodeProgress {
@@ -42,6 +43,7 @@ enum class DecodeError { None, Cancelled, MissingTool, UnsupportedTool, OpenFail
 struct DecodeResult {
     DecodeProgress progress;
     DecodeError error = DecodeError::None;
+    Findings findings;
 };
 
 class DecodeWorker;

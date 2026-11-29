@@ -21,6 +21,7 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
 
     const Packet &packet(int row) const;
+    int rowForFrame(quint64 frame) const;
     void append(QList<Packet> packets);
     void clear();
 

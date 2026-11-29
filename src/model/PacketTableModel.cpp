@@ -57,6 +57,14 @@ const Packet &PacketTableModel::packet(int row) const
     return packets_.at(row);
 }
 
+int PacketTableModel::rowForFrame(quint64 frame) const
+{
+    const auto found = std::lower_bound(packets_.cbegin(), packets_.cend(), frame,
+        [](const Packet &packet, quint64 value) { return packet.frame < value; });
+    return found != packets_.cend() && found->frame == frame
+        ? static_cast<int>(found - packets_.cbegin()) : -1;
+}
+
 void PacketTableModel::append(QList<Packet> packets)
 {
     if (packets.isEmpty())

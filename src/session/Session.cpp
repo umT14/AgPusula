@@ -23,8 +23,11 @@ Session::Session(Tools tools, QObject *parent)
     connect(&decoder_, &Decoder::completed, this, [this](quint64 id, const DecodeResult &result) {
         if (id != job_)
             return;
-        if (initial_)
+        if (initial_) {
             progress_ = result.progress;
+            findings_ = result.findings;
+            emit findingsChanged(true);
+        }
         error_ = result.error;
         state_ = State::Review;
         emit changed();
@@ -37,6 +40,8 @@ void Session::openFile(const QString &path)
         return;
     path_ = QFileInfo(path).absoluteFilePath();
     progress_ = {};
+    findings_ = {};
+    emit findingsChanged(false);
     model_.clear();
     read({}, true);
 }
@@ -53,7 +58,7 @@ void Session::read(FrameRange range, bool initial)
     receivedRows_ = initial;
     error_ = DecodeError::None;
     state_ = State::Reading;
-    decoder_.start({++job_, path_, range});
+    decoder_.start({++job_, path_, range, initial});
     emit changed();
 }
 

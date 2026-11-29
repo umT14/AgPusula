@@ -48,7 +48,10 @@ public:
         request_ = std::move(request);
         flow_ = std::move(flow);
         progress_ = {};
+        rules_ = {};
         forcedError_ = DecodeError::None;
+        versionRecognized_ = false;
+        unverifiedFields_.clear();
         if (flow_->cancelled) {
             finish(DecodeError::Cancelled);
         } else if (tshark_.isEmpty()) {
@@ -152,18 +155,21 @@ private:
             return;
         }
 
-        auto packet = parseFields(line);
-        if (!packet || packet->frame <= progress_.frames) {
+        auto decoded = parseFields(line);
+        if (!decoded || decoded->packet.frame <= progress_.frames) {
             progress_.missingRows = true;
             return;
         }
-        progress_.missingRows |= packet->frame != progress_.frames + 1;
-        progress_.frames = packet->frame;
-        progress_.truncatedFrames += packet->capturedLength < packet->length;
-        progress_.time.include(packet->epochNanoseconds);
-        if (!request_.window.contains(packet->frame))
+        auto &packet = decoded->packet;
+        progress_.missingRows |= packet.frame != progress_.frames + 1;
+        progress_.frames = packet.frame;
+        progress_.truncatedFrames += packet.capturedLength < packet.length;
+        progress_.time.include(packet.epochNanoseconds);
+        if (request_.collectFindings)
+            rules_.consume(*decoded);
+        if (!request_.window.contains(packet.frame))
             return;
-        pending_.append(std::move(*packet));
+        pending_.append(std::move(packet));
         if (pending_.size() == BatchSize)
             publish();
         else if (!batchTimer_->isActive())
@@ -228,7 +234,11 @@ private:
         publish();
         if (flow_->cancelled)
             error = DecodeError::Cancelled;
-        QMetaObject::invokeMethod(owner_, [owner = owner_, id = request_.id, result = DecodeResult{progress_, error}] {
+        const bool complete = error == DecodeError::None && !progress_.truncatedFrames;
+        auto findings = rules_.finish(complete);
+        rules_ = {};
+        QMetaObject::invokeMethod(owner_, [owner = owner_, id = request_.id,
+                                          result = DecodeResult{progress_, error, std::move(findings)}] {
             emit owner->completed(id, result);
         }, Qt::QueuedConnection);
         flow_.reset();
@@ -241,6 +251,7 @@ private:
     QTimer *batchTimer_;
     DecodeRequest request_;
     DecodeProgress progress_;
+    Rules rules_;
     std::shared_ptr<DecodeFlow> flow_;
     QList<Packet> pending_;
     QByteArray partial_;

@@ -2,8 +2,10 @@
 
 #include "export/Csv.h"
 #include "model/PacketFilter.h"
+#include "ui/FindingsPanel.h"
 
 #include <QComboBox>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHeaderView>
@@ -15,9 +17,17 @@
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTableView>
+#include <QTabWidget>
+#include <QTextBrowser>
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <utility>
+
+static void registerSample()
+{
+    Q_INIT_RESOURCE(sample_capture);
+}
 
 namespace agp {
 
@@ -25,7 +35,8 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
     : QMainWindow(parent), session_(new Session(std::move(tools), this)),
       filter_(new PacketFilter(this)), table_(new QTableView), presets_(new QComboBox),
       protocol_(new QComboBox), search_(new QLineEdit), source_(new QLabel),
-      details_(new QLabel), counters_(new QLabel), previous_(new QPushButton(tr("Önceki aralık"))),
+      details_(new QLabel), findings_(new FindingsPanel), inspection_(new QTabWidget),
+      counters_(new QLabel), previous_(new QPushButton(tr("Önceki aralık"))),
       next_(new QPushButton(tr("Sonraki aralık")))
 {
     setWindowTitle(tr("AğPusula"));
@@ -52,6 +63,7 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
     actions->setMovable(false);
     auto *open = actions->addAction(tr("Dosya aç…"), this, &MainWindow::chooseCapture);
     open->setShortcut(QKeySequence::Open);
+    actions->addAction(tr("Örneği aç"), this, &MainWindow::openExample);
     cancel_ = actions->addAction(tr("Okumayı iptal et"), session_, &Session::cancel);
     actions->addSeparator();
     csv_ = actions->addAction(tr("Görünenleri CSV’ye aktar…"), this, &MainWindow::chooseCsv);
@@ -75,9 +87,9 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
     filters->addWidget(protocol_);
     filters->addWidget(search_, 1);
 
-    auto *inspection = new QWidget;
-    auto *inspectionLayout = new QVBoxLayout(inspection);
-    auto *detailTitle = new QLabel(tr("Çerçeve ayrıntıları"), inspection);
+    auto *detailPage = new QWidget;
+    auto *inspectionLayout = new QVBoxLayout(detailPage);
+    auto *detailTitle = new QLabel(tr("Çerçeve ayrıntıları"), detailPage);
     auto titleFont = detailTitle->font();
     titleFont.setBold(true);
     detailTitle->setFont(titleFont);
@@ -88,9 +100,21 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
     details_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     inspectionLayout->addWidget(details_);
     inspectionLayout->addStretch();
+    inspection_->addTab(detailPage, tr("Ayrıntı"));
+    inspection_->addTab(findings_, tr("Bulgular"));
+    auto *glossary = new QTextBrowser;
+    glossary->setOpenLinks(false);
+    QString entries = QStringLiteral("<dl>");
+    for (const auto type : {Protocol::Dns, Protocol::Http, Protocol::Tls,
+                            Protocol::Icmp, Protocol::Tcp, Protocol::Udp}) {
+        entries += QStringLiteral("<dt><b>%1</b></dt><dd>%2</dd>")
+            .arg(protocolLabel(type), protocolExplanation(type));
+    }
+    glossary->setHtml(entries + QStringLiteral("</dl>"));
+    inspection_->addTab(glossary, tr("Sözlük"));
     auto *split = new QSplitter;
     split->addWidget(table_);
-    split->addWidget(inspection);
+    split->addWidget(inspection_);
     split->setCollapsible(0, false);
     split->setSizes({900, 270});
     split->setStretchFactor(0, 1);
@@ -136,6 +160,14 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
             this, &MainWindow::showSelectedPacket);
     connect(&session_->model(), &QAbstractItemModel::modelReset, this, &MainWindow::showSelectedPacket);
     connect(session_, &Session::changed, this, &MainWindow::refresh);
+    connect(session_, &Session::findingsChanged, this, [this](bool available) {
+        const auto &report = session_->findings();
+        findings_->setReport(report, session_->progress().time, available);
+        const auto count = report.dns.size() + report.tcp.size();
+        inspection_->setTabText(1, count ? tr("Bulgular (%1)").arg(count) : tr("Bulgular"));
+    });
+    connect(findings_, &FindingsPanel::evidenceRequested, this, &MainWindow::showEvidence);
+    connect(table_, &QTableView::clicked, this, [this] { inspection_->setCurrentIndex(0); });
     connect(previous_, &QPushButton::clicked, this, &MainWindow::loadPrevious);
     connect(next_, &QPushButton::clicked, this, &MainWindow::loadNext);
     showSelectedPacket();
@@ -144,7 +176,23 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
 
 void MainWindow::openCapture(const QString &path)
 {
+    if (path.isEmpty())
+        return;
+    pendingEvidence_ = 0;
     session_->openFile(path);
+}
+
+void MainWindow::openExample()
+{
+    static const bool registered = [] { registerSample(); return true; }();
+    Q_UNUSED(registered);
+    if (!example_)
+        example_ = std::make_unique<QTemporaryDir>();
+    const auto path = example_->filePath(QStringLiteral("ornek-bulgular.pcapng"));
+    if (example_->isValid() && (QFile::exists(path) || QFile::copy(QStringLiteral(":/ornek/etiketler-30.pcapng"), path)))
+        openCapture(path);
+    else
+        QMessageBox::warning(this, tr("Örnek açılamadı"), tr("Geçici klasöre yazma erişimini kontrol edin."));
 }
 
 bool MainWindow::exportVisible(const QString &path) const
@@ -192,6 +240,11 @@ void MainWindow::refresh()
     previous_->setEnabled(review && first > 1);
     next_->setEnabled(review && last && last < total);
     statusBar()->showMessage(session_->status());
+    if (review && pendingEvidence_) {
+        const auto frame = std::exchange(pendingEvidence_, 0);
+        if (!selectEvidence(frame))
+            statusBar()->showMessage(tr("Çerçeve %1 yeniden yüklenemedi.").arg(frame));
+    }
 }
 
 void MainWindow::showSelectedPacket()
@@ -203,9 +256,9 @@ void MainWindow::showSelectedPacket()
     }
     const auto index = filter_->mapToSource(selection.constFirst());
     const auto &packet = session_->model().packet(index.row());
-    auto text = tr("Çerçeve %1 · %2\n%3\n\n%4\n\n%5 → %6\n%7 bayt")
+    auto text = tr("Çerçeve %1 · %2\n%3\n\n%4\n%5\n\n%6 → %7\n%8 bayt")
         .arg(packet.frame).arg(protocolLabel(packet.primary), timeLabel(packet.epochNanoseconds),
-                              protocolExplanation(packet.primary), packet.source, packet.destination)
+                              packet.description, protocolExplanation(packet.primary), packet.source, packet.destination)
         .arg(packet.length);
     if (packet.sourcePort || packet.destinationPort)
         text += tr("\nBağlantı noktaları %1 → %2").arg(packet.sourcePort).arg(packet.destinationPort);
@@ -230,6 +283,37 @@ void MainWindow::loadNext()
         const auto first = model.packet(model.rowCount() - 1).frame + 1;
         session_->loadWindow({first, std::min(first + PacketTableModel::Limit - 1, session_->progress().frames)});
     }
+}
+
+void MainWindow::showEvidence(quint64 frame)
+{
+    if (selectEvidence(frame) || session_->state() != Session::State::Review)
+        return;
+    if (frame > session_->progress().frames)
+        return;
+    pendingEvidence_ = frame;
+    const auto first = ((frame - 1) / PacketTableModel::Limit) * PacketTableModel::Limit + 1;
+    session_->loadWindow({first, first + PacketTableModel::Limit - 1});
+}
+
+bool MainWindow::selectEvidence(quint64 frame)
+{
+    const auto row = session_->model().rowForFrame(frame);
+    if (row < 0)
+        return false;
+    const auto source = session_->model().index(row, 0);
+    if (!filter_->mapFromSource(source).isValid()) {
+        presets_->setCurrentIndex(0);
+        protocol_->setCurrentIndex(0);
+        search_->clear();
+    }
+    const auto index = filter_->mapFromSource(source);
+    table_->setCurrentIndex(index);
+    table_->selectRow(index.row());
+    table_->scrollTo(index);
+    inspection_->setCurrentIndex(0);
+    table_->setFocus();
+    return true;
 }
 
 } // namespace agp
