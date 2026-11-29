@@ -93,14 +93,22 @@ def write_pcapng(path, packets, step_us=1_000_000, first_id=1):
             output.write(block(6, payload + packet + bytes((-len(packet)) % 4)))
 
 
-def sample_frames():
+def write_pcap(path, packets):
+    with path.open("wb") as output:
+        output.write(struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
+        for index, packet in enumerate(packets):
+            output.write(struct.pack("<IIII", EPOCH_US // 1_000_000 + index, 0, len(packet), len(packet)))
+            output.write(packet)
+
+
+def sample_frames(flow_offset=0):
     # Etiketler paketleri oluşturan katmanlardan elle belirlenmiştir.
     return [
-        ("DNS", udp(50001, 53, dns("ornek.test", 1))),
-        ("HTTP", tcp(50002, 80, 100, 0x18, b"GET / HTTP/1.1\r\nHost: example.test\r\n\r\n")),
-        ("TLS", tcp(50003, 443, 100, 0x18, tls_hello())),
+        ("DNS", udp(50001 + flow_offset, 53, dns("ornek.test", 1))),
+        ("HTTP", tcp(50002 + flow_offset, 80, 100, 0x18, b"GET / HTTP/1.1\r\nHost: example.test\r\n\r\n")),
+        ("TLS", tcp(50003 + flow_offset, 443, 100, 0x18, tls_hello())),
         ("ICMP", icmp()),
-        ("TCP", tcp(50004, 4242, 100, 0x02)),
+        ("TCP", tcp(50004 + flow_offset, 4242, 100, 0x02)),
         ("UDP", udp(50005, 4444, b"abc")),
         ("Diğer", arp()),
     ]
@@ -108,4 +116,10 @@ def sample_frames():
 
 if __name__ == "__main__":
     DIRECTORY.mkdir(exist_ok=True)
-    write_pcapng(DIRECTORY / "ornek.pcapng", [packet for label, packet in sample_frames()])
+    example = [packet for _, packet in sample_frames()]
+    write_pcapng(DIRECTORY / "ornek.pcapng", example)
+    write_pcap(DIRECTORY / "ornek.pcap", example)
+    (DIRECTORY / "kesik.pcapng").write_bytes((DIRECTORY / "ornek.pcapng").read_bytes()[:-3])
+    sequence = [packet for index in range(286) for _, packet in sample_frames(index * 5)]
+    write_pcapng(DIRECTORY / "ornek-1500.pcapng", sequence[:1500], step_us=1000)
+    write_pcapng(DIRECTORY / "pencere-2001.pcapng", sequence[:2001], step_us=1000)

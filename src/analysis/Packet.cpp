@@ -28,4 +28,25 @@ QString timeLabel(qint64 epochNanoseconds)
         .toString(QDateTime::fromMSecsSinceEpoch(milliseconds), QStringLiteral("dd.MM.yyyy HH:mm:ss.zzz"));
 }
 
+QString protocolExplanation(Protocol protocol)
+{
+    switch (protocol) {
+    case Protocol::Dns:
+        return QCoreApplication::translate("Packet", "DNS, alan adları hakkında bilgi sorgulamak için kullanılır.");
+    case Protocol::Http:
+        return QCoreApplication::translate("Packet", "HTTP, bir istemci ile web sunucusu arasında istek ve yanıt taşır.");
+    case Protocol::Tls:
+        return QCoreApplication::translate("Packet", "TLS, istemci ile sunucu arasındaki iletişimi şifreler.");
+    case Protocol::Icmp:
+        return QCoreApplication::translate("Packet", "ICMP, IP ağıyla ilgili hata ve tanılama mesajları taşır.");
+    case Protocol::Tcp:
+        return QCoreApplication::translate("Packet", "TCP, iki uç arasında sıralı bir veri akışı sağlar.");
+    case Protocol::Udp:
+        return QCoreApplication::translate("Packet", "UDP, bağımsız veri iletileri taşır. Teslimatı uygulama takip edebilir.");
+    case Protocol::Other:
+        return QCoreApplication::translate("Packet", "Bu çerçeve, tabloda adlandırılan protokollerin dışında sınıflandırıldı.");
+    }
+    return {};
+}
+
 } // namespace agp

@@ -18,3 +18,8 @@ Etiketler paket yapısına göre belirlenmiştir.
 | 5 | TCP | TCP SYN |
 | 6 | UDP | Üç bayt veri |
 | 7 | Diğer | ARP isteği |
+
+`ornek.pcap` aynı paketleri klasik PCAP biçiminde içerir. `kesik.pcapng`
+dosyasının son üç baytı kaldırılmıştır. `ornek-1500.pcapng` ve
+`pencere-2001.pcapng`, yedi çerçevelik diziyi farklı bağlantı noktaları ve
+1 ms zaman aralığıyla sırasıyla 1500 ve 2001 çerçeveye tamamlar.

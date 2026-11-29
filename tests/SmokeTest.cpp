@@ -27,6 +27,8 @@ void SmokeTest::sampleMatchesProgram()
     QCOMPARE(model->columnCount(), headings.size());
     for (int i = 0; i < headings.size(); ++i)
         QCOMPARE(model->headerData(i, Qt::Horizontal).toString(), headings.at(i));
+    window.openCapture(QStringLiteral(FIXTURE_DIR "/ornek.pcapng"));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 7, 10000);
 
     const auto tools = Tools::discover();
     QVERIFY2(!tools.tshark.isEmpty(), "TShark gerekli.");
@@ -40,6 +42,8 @@ void SmokeTest::sampleMatchesProgram()
     QCOMPARE(tshark.exitCode(), 0);
     const auto rows = tshark.readAllStandardOutput().trimmed().split('\n');
     const QList<QByteArray> expectedLayers{"dns", "http", "tls", "icmp", "tcp", "udp", "arp"};
+    const QList<Protocol> expectedLabels{Protocol::Dns, Protocol::Http, Protocol::Tls,
+                                        Protocol::Icmp, Protocol::Tcp, Protocol::Udp, Protocol::Other};
     QCOMPARE(rows.size(), expectedLayers.size());
     QCOMPARE(model->rowCount(), rows.size());
     for (int row = 0; row < rows.size(); ++row) {
@@ -47,6 +51,7 @@ void SmokeTest::sampleMatchesProgram()
         QCOMPARE(fields.size(), 3);
         QCOMPARE(fields.at(0).toInt(), row + 1);
         QCOMPARE(model->index(row, 4).data().toInt(), fields.at(1).toInt());
+        QCOMPARE(model->index(row, 3).data().toString(), protocolLabel(expectedLabels.at(row)));
         QVERIFY(fields.at(2).split(':').contains(expectedLayers.at(row)));
     }
 }

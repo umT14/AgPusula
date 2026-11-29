@@ -26,10 +26,13 @@ struct Packet {
     quint32 length = 0;
     quint32 capturedLength = 0;
     QString description;
+    quint16 sourcePort = 0;
+    quint16 destinationPort = 0;
 };
 
 QString protocolLabel(Protocol protocol);
 QString timeLabel(qint64 epochNanoseconds);
+QString protocolExplanation(Protocol protocol);
 
 } // namespace agp
 

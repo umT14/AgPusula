@@ -10,7 +10,12 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS Core Widgets)
 
 add_library(agpusula_core STATIC
     src/analysis/Packet.cpp
+    src/analysis/Fields.cpp
+    src/analysis/Decoder.cpp
+    src/export/Csv.cpp
+    src/model/PacketFilter.cpp
     src/model/PacketTableModel.cpp
+    src/session/Session.cpp
     src/session/Tools.cpp
 )
 target_include_directories(agpusula_core PUBLIC src)
@@ -30,10 +35,18 @@ set_target_properties(AgPusula PROPERTIES
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
-    add_executable(agpusula_smoke tests/SmokeTest.cpp)
-    target_link_libraries(agpusula_smoke PRIVATE agpusula_ui Qt6::Test)
-    target_compile_definitions(agpusula_smoke PRIVATE
-        FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
-    add_test(NAME smoke COMMAND agpusula_smoke)
-    set_tests_properties(smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+    function(add_agpusula_test name source)
+        add_executable(agpusula_${name} ${source})
+        target_link_libraries(agpusula_${name} PRIVATE agpusula_ui Qt6::Test)
+        target_compile_definitions(agpusula_${name} PRIVATE
+            FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+            PYTHON_EXECUTABLE="${Python3_EXECUTABLE}")
+        add_test(NAME ${name} COMMAND agpusula_${name})
+        set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+    endfunction()
+
+    add_agpusula_test(smoke tests/SmokeTest.cpp)
+    add_agpusula_test(offline tests/OfflineTest.cpp)
 endif()
