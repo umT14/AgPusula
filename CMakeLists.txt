@@ -1,0 +1,39 @@
+cmake_minimum_required(VERSION 3.21)
+project(AgPusula VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
+
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Widgets)
+
+add_library(agpusula_core STATIC
+    src/analysis/Packet.cpp
+    src/model/PacketTableModel.cpp
+    src/session/Tools.cpp
+)
+target_include_directories(agpusula_core PUBLIC src)
+target_link_libraries(agpusula_core PUBLIC Qt6::Core)
+
+add_library(agpusula_ui STATIC src/ui/MainWindow.cpp)
+target_link_libraries(agpusula_ui PUBLIC agpusula_core Qt6::Widgets)
+
+add_executable(AgPusula MACOSX_BUNDLE src/main.cpp)
+target_link_libraries(AgPusula PRIVATE agpusula_ui)
+set_target_properties(AgPusula PROPERTIES
+    MACOSX_BUNDLE_BUNDLE_NAME "AğPusula"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "org.agpusula.desktop"
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+)
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
+    add_executable(agpusula_smoke tests/SmokeTest.cpp)
+    target_link_libraries(agpusula_smoke PRIVATE agpusula_ui Qt6::Test)
+    target_compile_definitions(agpusula_smoke PRIVATE
+        FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+    add_test(NAME smoke COMMAND agpusula_smoke)
+    set_tests_properties(smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+endif()

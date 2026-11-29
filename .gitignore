@@ -1,0 +1,11 @@
+/build*/
+/CMakeUserPresets.json
+/.DS_Store
+**/.DS_Store
+__pycache__/
+*.pcap
+*.pcapng
+*.cap
+*.csv
+!/tests/fixtures/*.pcap
+!/tests/fixtures/*.pcapng
