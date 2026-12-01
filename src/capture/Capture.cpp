@@ -1,6 +1,6 @@
 #include "capture/Capture.h"
 
-#include "session/Tools.h"
+#include "capture/CaptureProtocol.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -8,16 +8,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
-#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QStorageInfo>
 #include <QTimer>
 #include <algorithm>
 #include <atomic>
 #include <memory>
-#ifdef Q_OS_UNIX
-#include <signal.h>
-#endif
 
 namespace agp {
 namespace {
@@ -41,51 +37,43 @@ QList<Interface> parseInterfaces(const QByteArray &json)
 {
     QList<Interface> interfaces;
     for (const auto &value : QJsonDocument::fromJson(json).array()) {
-        const auto entries = value.toObject();
-        for (auto entry = entries.begin(); entry != entries.end(); ++entry) {
-            const auto properties = entry.value().toObject();
-            if (entry.key().isEmpty() || entry.key().contains(QStringLiteral("://"))
-                || !properties.value(QStringLiteral("extcap")).toString().isEmpty())
-                continue;
-            auto name = properties.value(QStringLiteral("friendly_name")).toString();
-            if (name.isEmpty())
-                name = properties.value(QStringLiteral("vendor_description")).toString();
-            Interface interface{entry.key(), name, {}, properties.value(QStringLiteral("loopback")).toBool()};
-            for (const auto &address : properties.value(QStringLiteral("addrs")).toArray())
-                interface.addresses.append(address.toString());
-            interfaces.append(std::move(interface));
-        }
+        const auto entry = value.toObject();
+        Interface interface{entry.value(QStringLiteral("id")).toString(),
+            entry.value(QStringLiteral("name")).toString(), {}, entry.value(QStringLiteral("loopback")).toBool()};
+        if (interface.id.isEmpty())
+            continue;
+        for (const auto &address : entry.value(QStringLiteral("addresses")).toArray())
+            interface.addresses.append(address.toString());
+        interfaces.append(std::move(interface));
     }
     return interfaces;
 }
 
-CaptureError processError(const QByteArray &diagnostic)
+CaptureError processError(int code)
 {
-    const auto text = diagnostic.toLower();
-    if (text.contains("no space left") || text.contains("disk full") || text.contains("quota exceeded"))
-        return CaptureError::DiskFull;
-    if (text.contains("permission denied") || text.contains("operation not permitted")
-        || text.contains("don't have permission") || text.contains("access is denied"))
-        return CaptureError::Permission;
+    switch (static_cast<CaptureExit>(code)) {
+    case CaptureExit::Success: return CaptureError::None;
+    case CaptureExit::Permission: return CaptureError::Permission;
+    case CaptureExit::DiskFull: return CaptureError::DiskFull;
+    case CaptureExit::Directory: return CaptureError::Directory;
+    case CaptureExit::BackendUnavailable: return CaptureError::BackendUnavailable;
+    case CaptureExit::Failed: return CaptureError::Failed;
+    }
     return CaptureError::Failed;
 }
 
-void interrupt(QProcess &process)
+CaptureError launchError(const QString &path)
 {
-#ifdef Q_OS_UNIX
-    if (process.processId() > 0)
-        ::kill(static_cast<pid_t>(process.processId()), SIGINT);
-#else
-    process.terminate();
-#endif
+    const QFileInfo helper(path);
+    return helper.exists() && !helper.isExecutable() ? CaptureError::Permission : CaptureError::MissingTool;
 }
 
 } // namespace
 
 class CaptureWorker final : public QObject {
 public:
-    CaptureWorker(Capture *owner, QString dumpcap)
-        : owner_(owner), dumpcap_(std::move(dumpcap)), process_(new QProcess(this)),
+    CaptureWorker(Capture *owner, QString helper)
+        : owner_(owner), helper_(std::move(helper)), process_(new QProcess(this)),
           listing_(new QProcess(this)), monitor_(new QTimer(this)), startup_(new QTimer(this)),
           stoppingTimer_(new QTimer(this)), listingTimer_(new QTimer(this))
     {
@@ -109,30 +97,25 @@ public:
         connect(process_, &QProcess::started, this, [this] {
             ring_.processId = process_->processId();
             if (stopping_)
-                interrupt(*process_);
+                process_->closeWriteChannel();
         });
         connect(process_, &QProcess::readyReadStandardOutput, this, &CaptureWorker::readOutput);
         connect(process_, &QProcess::readyReadStandardError, this, &CaptureWorker::readError);
         connect(process_, &QProcess::finished, this, &CaptureWorker::finished);
         connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart)
-                complete(CaptureError::MissingTool);
+                complete(launchError(helper_));
         });
         connect(listing_, &QProcess::readyReadStandardOutput, this, &CaptureWorker::readListing);
-        connect(listing_, &QProcess::readyReadStandardError, this, [this] {
-            appendDiagnostic(listingError_, listing_->readAllStandardError());
-        });
+        listing_->setStandardErrorFile(QProcess::nullDevice());
         connect(listing_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
             readListing();
-            appendDiagnostic(listingError_, listing_->readAllStandardError());
-            const auto interfaces = parseInterfaces(listingOutput_);
-            const auto error = code || status != QProcess::NormalExit || interfaces.isEmpty()
-                ? processError(listingError_) : CaptureError::None;
-            sendInterfaces(interfaces, error);
+            sendInterfaces(parseInterfaces(listingOutput_), status == QProcess::NormalExit
+                ? processError(code) : CaptureError::Failed);
         });
         connect(listing_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart)
-                sendInterfaces({}, CaptureError::MissingTool);
+                sendInterfaces({}, launchError(helper_));
         });
         connect(listingTimer_, &QTimer::timeout, listing_, &QProcess::kill);
     }
@@ -141,14 +124,13 @@ public:
     {
         if (listing_->state() != QProcess::NotRunning)
             return;
-        if (dumpcap_.isEmpty()) {
+        if (helper_.isEmpty()) {
             sendInterfaces({}, CaptureError::MissingTool);
             return;
         }
         listingOutput_.clear();
-        listingError_.clear();
-        configureTool(*listing_, dumpcap_);
-        listing_->setArguments({QStringLiteral("-D"), QStringLiteral("-M")});
+        listing_->setProgram(helper_);
+        listing_->setArguments({QStringLiteral("--list")});
         listingTimer_->start(8000);
         listing_->start(QIODevice::ReadOnly);
     }
@@ -168,14 +150,14 @@ public:
         stopping_ = sentTerminate_ = false;
         outputPartial_.clear();
         errorPartial_.clear();
-        diagnostic_.clear();
         pendingUpdate_ = std::make_shared<std::atomic_bool>(false);
-        if (dumpcap_.isEmpty()) {
+        if (helper_.isEmpty()) {
             complete(CaptureError::MissingTool);
             return;
         }
         if (!directory_.exists() || options.files < 2 || options.files > SegmentCountLimit
-            || options.kilobytes < 1 || options.kilobytes > 900 || options.seconds < 1) {
+            || options.kilobytes < 1 || options.kilobytes > 900 || options.seconds < 1
+            || options.syntheticIntervalMs < 0) {
             complete(CaptureError::Directory);
             return;
         }
@@ -183,24 +165,23 @@ public:
             complete(CaptureError::DiskFull);
             return;
         }
-        const bool synthetic = !options.syntheticInput.isEmpty();
-        process_->setStandardInputFile(synthetic ? options.syntheticInput : QProcess::nullDevice());
         QStringList args{
-            QStringLiteral("-i"), synthetic ? QStringLiteral("-") : device,
-            QStringLiteral("-p"), QStringLiteral("-s"), QStringLiteral("65535"),
-            QStringLiteral("-b"), QStringLiteral("duration:%1").arg(options.seconds),
-            QStringLiteral("-b"), QStringLiteral("filesize:%1").arg(options.kilobytes),
-            QStringLiteral("-b"), QStringLiteral("files:%1").arg(options.files),
-            QStringLiteral("-b"), QStringLiteral("printname:stdout"),
-            QStringLiteral("-w"), directory_.filePath(QStringLiteral("yakalama.pcapng"))
+            QStringLiteral("--interface"), device,
+            QStringLiteral("--directory"), directory_.absolutePath(),
+            QStringLiteral("--seconds"), QString::number(options.seconds),
+            QStringLiteral("--kilobytes"), QString::number(options.kilobytes),
+            QStringLiteral("--files"), QString::number(options.files)
         };
+        if (!options.syntheticInput.isEmpty())
+            args << QStringLiteral("--input") << options.syntheticInput
+                 << QStringLiteral("--interval") << QString::number(options.syntheticIntervalMs);
         if (!options.captureFilter.isEmpty())
-            args << QStringLiteral("-f") << options.captureFilter;
-        configureTool(*process_, dumpcap_);
+            args << QStringLiteral("--filter") << options.captureFilter;
+        process_->setProgram(helper_);
         process_->setArguments(args);
         monitor_->start();
         startup_->start(8000);
-        process_->start(QIODevice::ReadOnly);
+        process_->start(QIODevice::ReadWrite);
     }
 
     void requestStop(CaptureError reason = CaptureError::None)
@@ -211,7 +192,7 @@ public:
         forced_ = reason;
         startup_->stop();
         if (process_->state() == QProcess::Running)
-            interrupt(*process_);
+            process_->closeWriteChannel();
         stoppingTimer_->start(2000);
     }
 
@@ -223,7 +204,7 @@ public:
         listingTimer_->stop();
         if (process_->state() != QProcess::NotRunning) {
             const QSignalBlocker blocker(process_);
-            interrupt(*process_);
+            process_->closeWriteChannel();
             if (!process_->waitForFinished(1200)) {
                 process_->kill();
                 process_->waitForFinished(1000);
@@ -258,7 +239,7 @@ private:
         const auto path = QString::fromUtf8(line);
         if (QFileInfo(path).absolutePath() != directory_.absolutePath())
             return {};
-        return ringSegment(path, latestSeen_);
+        return ringSegment(path);
     }
 
     void readOutput()
@@ -273,9 +254,7 @@ private:
 
     void readError()
     {
-        auto bytes = process_->readAllStandardError();
-        appendDiagnostic(diagnostic_, bytes);
-        const auto consume = [this](const QByteArray &line) {
+        consumeLines(errorPartial_, process_->readAllStandardError(), [this](const QByteArray &line) {
             if (line.startsWith("File: ")) {
                 const auto segment = ownedSegment(line.mid(6));
                 if (segment.rotation) {
@@ -283,20 +262,22 @@ private:
                     ring_.started = true;
                     startup_->stop();
                 }
-            } else if (line.startsWith("Packets:") || line.startsWith("Packets captured:")) {
+            } else if (line.startsWith("Packets:")) {
                 bool ok = false;
                 const auto count = line.mid(line.indexOf(':') + 1).trimmed().toULongLong(&ok);
                 if (ok)
                     ring_.captured = count;
-            } else if (line.startsWith("Packets received/dropped on interface ")) {
-                static const QRegularExpression drops(QStringLiteral(": \\d+/(\\d+) "));
-                ring_.gap |= drops.match(QString::fromUtf8(line)).captured(1).toULongLong() > 0;
+            } else if (line == "Drops") {
+                ring_.gap = true;
+            } else if (line.startsWith("Peak: ")) {
+                const auto fields = line.mid(6).split(' ');
+                if (fields.size() == 3) {
+                    ring_.peakFiles = std::max(ring_.peakFiles, fields.at(0).toInt());
+                    ring_.peakBytes = std::max(ring_.peakBytes, fields.at(1).toLongLong());
+                    ring_.peakSegmentBytes = std::max(ring_.peakSegmentBytes, fields.at(2).toLongLong());
+                }
             }
-        };
-        consumeLines(errorPartial_, bytes.replace('\r', '\n'), consume);
-        // The current progress line ends in a space until the next carriage return.
-        if (errorPartial_.startsWith("Packets: ") && errorPartial_.endsWith(' '))
-            consume(errorPartial_.trimmed());
+        });
     }
 
     bool lowSpace()
@@ -313,7 +294,7 @@ private:
         QList<Segment> disk;
         qint64 bytes = 0;
         for (const auto &file : entries) {
-            auto segment = ringSegment(file.absoluteFilePath(), latestSeen_);
+            auto segment = ringSegment(file.absoluteFilePath());
             if (!segment.rotation)
                 continue;
             bytes += segment.bytes;
@@ -351,8 +332,8 @@ private:
             if (final || segment.rotation <= lastClosed_)
                 ring_.closed.append(std::move(segment));
         }
-        if (ring_.files > options_.files || ring_.peakSegmentBytes > SegmentByteLimit
-            || bytes > options_.files * SegmentByteLimit) {
+        if (ring_.peakFiles > options_.files || ring_.peakSegmentBytes > SegmentByteLimit
+            || ring_.peakBytes > options_.files * SegmentByteLimit) {
             if (final && forced_ == CaptureError::None)
                 forced_ = CaptureError::Budget;
             else if (!final)
@@ -382,7 +363,7 @@ private:
             if (status == QProcess::CrashExit)
                 error = CaptureError::Crashed;
             else if (code)
-                error = processError(diagnostic_);
+                error = processError(code);
             else if (!stopping_ && options_.syntheticInput.isEmpty())
                 error = CaptureError::Failed;
         }
@@ -405,7 +386,7 @@ private:
     }
 
     Capture *owner_;
-    QString dumpcap_;
+    QString helper_;
     QProcess *process_;
     QProcess *listing_;
     QTimer *monitor_;
@@ -424,14 +405,12 @@ private:
     CaptureError forced_ = CaptureError::None;
     QByteArray outputPartial_;
     QByteArray errorPartial_;
-    QByteArray diagnostic_;
     QByteArray listingOutput_;
-    QByteArray listingError_;
     std::shared_ptr<std::atomic_bool> pendingUpdate_;
 };
 
-Capture::Capture(QString dumpcap, QObject *parent)
-    : QObject(parent), worker_(new CaptureWorker(this, std::move(dumpcap)))
+Capture::Capture(QString helper, QObject *parent)
+    : QObject(parent), worker_(new CaptureWorker(this, std::move(helper)))
 {
     worker_->moveToThread(&thread_);
     connect(&thread_, &QThread::finished, worker_, &QObject::deleteLater);
@@ -466,11 +445,12 @@ void Capture::stop()
 QString permissionHelp()
 {
 #ifdef Q_OS_MACOS
-    return QCoreApplication::translate("Capture", "Wireshark ile gelen ChmodBPF paketini kurun ve oturumunuzu yeniden açın.");
+    return QCoreApplication::translate("Capture", "Yöneticinizden hesabınıza BPF aygıtlarında yakalama izni vermesini isteyin.");
+#elif defined(Q_OS_WIN)
+    return QCoreApplication::translate("Capture", "Yöneticinizden Npcap sürücüsünün yakalama erişimini kontrol etmesini isteyin.");
 #else
     return QCoreApplication::translate("Capture",
-        "Yöneticinizden Wireshark paketinin dumpcap yakalama iznini ve wireshark grubu üyeliğini ayarlamasını isteyin. "
-        "Oturumunuzu yeniden açın.");
+        "Yöneticinizden yakalama yardımcısının ağ yetkisini ve agpusula grubundaki üyeliğinizi kontrol etmesini isteyin.");
 #endif
 }
 

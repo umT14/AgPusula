@@ -16,37 +16,29 @@ QStringList segmentPaths(const QList<Segment> &segments)
     return paths;
 }
 
-Segment ringSegment(const QString &absolutePath, quint64 recentRotation)
+Segment ringSegment(const QString &absolutePath)
 {
-    static const QRegularExpression name(QStringLiteral("^yakalama_(\\d{5})_(\\d{14})\\.pcapng$"));
+    static const QRegularExpression name(QStringLiteral("^yakalama_(\\d{1,20})_(\\d{14})\\.pcapng$"));
     const QFileInfo file(absolutePath);
     const auto parsed = name.match(file.fileName());
     if (!parsed.hasMatch())
         return {};
-    // dumpcap prints a five-digit rotation number modulo 100000.
-    constexpr quint64 cycle = 100000;
-    auto number = (recentRotation / cycle) * cycle + parsed.captured(1).toUInt();
-    if (number + cycle / 2 < recentRotation)
-        number += cycle;
-    else if (number > recentRotation + cycle / 2 && number >= cycle)
-        number -= cycle;
-    return {number, absolutePath, file.size(),
+    return {parsed.captured(1).toULongLong(), absolutePath, file.size(),
             QDateTime::fromString(parsed.captured(2), QStringLiteral("yyyyMMddHHmmss")), 0};
 }
 
-bool validateSegment(Segment &segment, bool mayRepair, bool &repaired)
+bool validateSegment(Segment &segment, bool mayRepair, bool &repaired, QByteArray *contents)
 {
     QFile file(segment.path);
     if (!file.open(QIODevice::ReadOnly))
         return false;
-    const auto bytes = file.read(SegmentByteLimit + 1);
+    auto bytes = file.read(SegmentByteLimit + 1);
     if (file.error() != QFileDevice::NoError || !file.atEnd() || bytes.size() > SegmentByteLimit)
         return false;
     qsizetype offset = 0;
     quint64 frames = 0;
     bool hasSection = false;
     int interfaces = 0;
-    bool hasInterface = false;
     bool littleEndian = true;
     const auto uint32 = [&littleEndian](const char *address) {
         return littleEndian ? qFromLittleEndian<quint32>(address) : qFromBigEndian<quint32>(address);
@@ -75,7 +67,6 @@ bool validateSegment(Segment &segment, bool mayRepair, bool &repaired)
             if (size < 20)
                 break;
             ++interfaces;
-            hasInterface = true;
         } else if (type == 2 || type == 3 || type == 6) {
             if (!interfaces || size < (type == 3 ? 16u : 32u))
                 break;
@@ -90,7 +81,7 @@ bool validateSegment(Segment &segment, bool mayRepair, bool &repaired)
         }
         offset += size;
     }
-    if (!hasSection || !hasInterface)
+    if (!hasSection)
         return false;
     if (offset != bytes.size()) {
         file.close();
@@ -100,13 +91,11 @@ bool validateSegment(Segment &segment, bool mayRepair, bool &repaired)
     }
     segment.bytes = offset;
     segment.frames = frames;
+    if (contents) {
+        bytes.truncate(offset);
+        *contents = std::move(bytes);
+    }
     return true;
-}
-
-QStringList orderedMergeArguments(const QStringList &paths)
-{
-    return QStringList{QStringLiteral("-a"), QStringLiteral("-F"), QStringLiteral("pcapng"),
-                       QStringLiteral("-w"), QStringLiteral("-")} + paths;
 }
 
 } // namespace agp

@@ -15,7 +15,7 @@ struct Interface {
     bool loopback = false;
 };
 
-enum class CaptureError { None, MissingTool, Directory, Permission, DiskFull, Budget, Timeout, Crashed, Failed };
+enum class CaptureError { None, MissingTool, BackendUnavailable, Directory, Permission, DiskFull, Budget, Timeout, Crashed, Failed };
 
 struct CaptureOptions {
     int seconds = 2;
@@ -23,6 +23,7 @@ struct CaptureOptions {
     int files = SegmentCountLimit;
     QString syntheticInput;
     QString captureFilter;
+    int syntheticIntervalMs = 0;
 };
 
 struct RingSnapshot {
@@ -51,7 +52,7 @@ class Capture final : public QObject {
     Q_OBJECT
 
 public:
-    explicit Capture(QString dumpcap, QObject *parent = nullptr);
+    explicit Capture(QString helper, QObject *parent = nullptr);
     ~Capture() override;
 
     void listInterfaces();

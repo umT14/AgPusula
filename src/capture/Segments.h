@@ -18,8 +18,7 @@ constexpr qint64 SegmentByteLimit = 1000000;
 constexpr int SegmentCountLimit = 64;
 
 QStringList segmentPaths(const QList<Segment> &segments);
-Segment ringSegment(const QString &absolutePath, quint64 recentRotation);
-bool validateSegment(Segment &segment, bool mayRepair, bool &repaired);
-QStringList orderedMergeArguments(const QStringList &paths);
+Segment ringSegment(const QString &absolutePath);
+bool validateSegment(Segment &segment, bool mayRepair, bool &repaired, QByteArray *contents = nullptr);
 
 } // namespace agp

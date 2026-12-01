@@ -1,4 +1,4 @@
-"""Sentetik Qt sınamasının ve Wireshark alt süreçlerinin RSS değerlerini örnekler."""
+"""Sentetik Qt sınamasının ve yakalama yardımcısının RSS değerlerini örnekler."""
 
 import argparse
 from pathlib import Path
@@ -24,7 +24,7 @@ def measure(command, interval_ms):
             for pid, parent, rss, name in process_rows():
                 if pid == process.pid:
                     name = "arayüz sınaması"
-                elif parent != process.pid or name not in {"tshark", "dumpcap", "mergecap"}:
+                elif parent != process.pid or name != "agpusula-capture":
                     continue
                 peaks[name] = max(peaks.get(name, 0), rss)
                 pids.setdefault(name, set()).add(pid)

@@ -7,6 +7,8 @@
 #ifdef Q_OS_UNIX
 #include <cerrno>
 #include <signal.h>
+#elif defined(Q_OS_WIN)
+#include <windows.h>
 #endif
 
 namespace test {
@@ -55,6 +57,15 @@ inline bool processExists(qint64 pid)
 {
 #ifdef Q_OS_UNIX
     return pid > 0 && (::kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH);
+#elif defined(Q_OS_WIN)
+    if (pid <= 0)
+        return false;
+    const auto process = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
+    if (!process)
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    const bool running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+    CloseHandle(process);
+    return running;
 #else
     Q_UNUSED(pid);
     return false;

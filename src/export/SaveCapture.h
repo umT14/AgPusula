@@ -6,11 +6,11 @@
 
 namespace agp {
 
-enum class SaveError { None, Cancelled, Source, Destination, Merge, Timeout };
+enum class SaveError { None, Cancelled, Source, Destination };
 
 class SaveCapture final : public QThread {
 public:
-    SaveCapture(QString mergecap, QStringList sources, QString destination);
+    SaveCapture(QStringList sources, QString destination);
     ~SaveCapture() override;
 
     void cancel() { cancelled_ = true; }
@@ -20,7 +20,6 @@ protected:
     void run() override;
 
 private:
-    QString mergecap_;
     QStringList sources_;
     QString destination_;
     std::atomic_bool cancelled_{false};

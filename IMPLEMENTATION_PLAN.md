@@ -1,5 +1,9 @@
 # AğPusula implementation plan
 
+Bu plan ilk teslimin kapsamını ve kabul ölçütlerini kaydeder. Güncel
+uygulama Wireshark araçlarının işlevlerini kendi C++ bileşenleriyle
+sağlar. [Güncel derleme ve kullanım adımları](README.md)
+
 Build a Turkish desktop application that helps a beginner answer a question such as “Did this DNS query receive a response during my capture?” The first usable milestone is a saved capture that the user can open, filter, understand and export. Add live capture to that same workflow once the file reader works. This lets both team members develop on the M4 Mac while Pardus access is being arranged.
 
 The implementation uses C++17, Qt 6 Widgets, CMake and Qt Test. TShark supplies packet dissection and dumpcap supplies capture and rotation. The product scope and acceptance criteria come from the AğPusula BIL461 proposal, especially §§3.1, 4.1–4.3, 5.1–5.3 and 8.1. Milestones below are ordered by dependency.

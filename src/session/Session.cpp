@@ -8,8 +8,7 @@
 namespace agp {
 
 Session::Session(Tools tools, QObject *parent)
-    : QObject(parent), tools_(std::move(tools)), capture_(tools_.dumpcap),
-      decoder_(tools_.tshark, tools_.mergecap)
+    : QObject(parent), tools_(std::move(tools)), capture_(tools_.captureHelper)
 {
     connect(&decoder_, &Decoder::batchReady, this, &Session::onBatch);
     connect(&decoder_, &Decoder::completed, this, &Session::onDecoded);
@@ -160,7 +159,7 @@ void Session::startCapture(const QString &device, const CaptureOptions &options)
     if ((device.isEmpty() && options.syntheticInput.isEmpty()) || isRecording() || state_ == State::Saving
         || unsaved_)
         return;
-    if (tools_.tshark.isEmpty() || tools_.dumpcap.isEmpty() || tools_.mergecap.isEmpty()) {
+    if (tools_.captureHelper.isEmpty()) {
         captureError_ = CaptureError::MissingTool;
         emit changed();
         return;
@@ -253,7 +252,7 @@ bool Session::saveCapture(const QString &path)
     if (destination.dir().canonicalPath() == QDir(captureDirectory_->path()).canonicalPath())
         return false;
     state_ = State::Saving;
-    save_ = std::make_unique<SaveCapture>(tools_.mergecap, segmentPaths(retained_), destination.absoluteFilePath());
+    save_ = std::make_unique<SaveCapture>(segmentPaths(retained_), destination.absoluteFilePath());
     connect(save_.get(), &QThread::finished, this, [this] {
         const auto result = save_->result();
         save_.reset();
@@ -291,19 +290,21 @@ QString Session::captureStatus() const
     switch (captureError_) {
     case CaptureError::None: break;
     case CaptureError::MissingTool:
-        return tr("Canlı yakalama için TShark, dumpcap ve mergecap kurulu olmalıdır.");
+        return tr("Uygulamanın yanında ağ yakalama yardımcısı bulunamadı.");
+    case CaptureError::BackendUnavailable:
+        return tr("Canlı yakalama sürücüsü yüklenemedi. Npcap kurulumunu kontrol edin.");
     case CaptureError::Directory: return tr("Özel geçici klasör açılamadı. Yazma erişimini kontrol edin.");
     case CaptureError::Permission: return tr("Arayüzde yakalama izni yok. %1").arg(permissionHelp());
     case CaptureError::DiskFull: return tr("Disk alanı yetersiz. Yakalama durdu. Okunabilen bölümler saklandı.");
     case CaptureError::Budget: return tr("Geçici kayıt sınırı aşıldı. Yakalama durdu.");
-    case CaptureError::Timeout: return tr("dumpcap zamanında yanıt vermedi. Okunabilen bölümler saklandı.");
-    case CaptureError::Crashed: return tr("dumpcap beklenmedik biçimde kapandı. Okunabilen bölümler saklandı.");
+    case CaptureError::Timeout: return tr("Yakalama yardımcısı zamanında yanıt vermedi. Okunabilen bölümler saklandı.");
+    case CaptureError::Crashed: return tr("Yakalama yardımcısı beklenmedik biçimde kapandı. Okunabilen bölümler saklandı.");
     case CaptureError::Failed: return tr("Yakalama sona erdi. Arayüzü ve yakalama ayarlarını kontrol edin.");
     }
     if (state_ == State::Starting)
         return tr("Arayüz açılıyor…");
     if (state_ == State::Stopping)
-        return tr("Yakalama durduruluyor ve diskteki bölümler birleştiriliyor…");
+        return tr("Yakalama durduruluyor ve diskteki bölümler okunuyor…");
     if (state_ == State::Capturing) {
         QString text;
         if (activePreview_ && !ring_.closed.isEmpty() && activePreview_ < ring_.closed.constLast().rotation)
@@ -327,9 +328,7 @@ QString Session::status() const
     if (!captureText.isEmpty())
         return captureText;
     if (state_ == State::Empty)
-        return tools_.tshark.isEmpty()
-            ? tr("Dosya okumak için TShark kurun. macOS’ta Wireshark uygulaması TShark’ı içerir.")
-            : tr("Paketleri incelemek için bir PCAP veya PCAPNG dosyası açın.");
+        return tr("Paketleri incelemek için bir PCAP veya PCAPNG dosyası açın.");
     if (state_ == State::Reading)
         return kind_ == ReadKind::File ? tr("Dosya okunuyor…") : tr("Çerçeve aralığı yükleniyor…");
     switch (error_) {
@@ -341,13 +340,8 @@ QString Session::status() const
         return progress_.truncatedFrames ? tr("Okuma tamamlandı. %1 çerçeve kısaltılmış.")
                                               .arg(progress_.truncatedFrames) : tr("Okuma tamamlandı.");
     case DecodeError::Cancelled: return tr("Okuma iptal edildi. Okunabilen çerçeveler gösteriliyor.");
-    case DecodeError::MissingTool: return tr("TShark başlatılamadı. Wireshark araçlarının kurulumunu kontrol edin.");
-    case DecodeError::UnsupportedTool: return tr("TShark sürümü veya alanları uyumsuz. Wireshark araçlarını güncelleyin.");
     case DecodeError::OpenFailed: return tr("Dosya okunamadı. Geçerli ve okunabilir bir PCAP veya PCAPNG seçin.");
     case DecodeError::Damaged: return tr("Kayıt kesik veya bozuk. Okunabilen çerçeveler gösteriliyor.");
-    case DecodeError::Crashed: return tr("TShark beklenmedik biçimde kapandı. Dosyayı yeniden açabilirsiniz.");
-    case DecodeError::Timeout: return tr("TShark zamanında yanıt vermedi. Dosyayı yeniden açabilirsiniz.");
-    case DecodeError::MergeFailed: return tr("Kayıt bölümleri birleştirilemedi. Dosyaların ve mergecap aracının erişimini kontrol edin.");
     }
     return {};
 }

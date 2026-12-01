@@ -79,11 +79,13 @@ void CaptureDialog::receiveInterfaces(const QList<Interface> &interfaces, Captur
             : tr("%1 (%2)").arg(name, interface.id));
     }
     if (error == CaptureError::None)
-        listingStatus_.clear();
+        listingStatus_ = interfaces_.isEmpty() ? tr("Listelenecek yerel arayüz bulunamadı.") : QString{};
     else if (error == CaptureError::Permission)
         listingStatus_ = tr("Arayüzler listelenemedi. %1").arg(permissionHelp());
     else if (error == CaptureError::MissingTool)
-        listingStatus_ = tr("Arayüzleri listelemek için dumpcap kurun.");
+        listingStatus_ = tr("Uygulamanın yanında ağ yakalama yardımcısı bulunamadı.");
+    else if (error == CaptureError::BackendUnavailable)
+        listingStatus_ = tr("Canlı yakalama sürücüsü yüklenemedi. Npcap kurulumunu kontrol edin.");
     else
         listingStatus_ = tr("Yerel arayüz listesi okunamadı.");
     refresh();
@@ -115,9 +117,9 @@ void CaptureDialog::refresh()
         status_->setText(text);
     } else if (!listingStatus_.isEmpty()) {
         status_->setText(listingStatus_);
-    } else if (tools.tshark.isEmpty() || tools.mergecap.isEmpty()) {
+    } else if (tools.captureHelper.isEmpty()) {
         start_->setEnabled(false);
-        status_->setText(tr("Canlı yakalama için TShark ve mergecap kurulu olmalıdır."));
+        status_->setText(tr("Uygulamanın yanında ağ yakalama yardımcısı bulunamadı."));
     } else {
         status_->clear();
     }

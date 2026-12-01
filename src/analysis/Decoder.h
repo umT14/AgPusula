@@ -37,11 +37,10 @@ struct DecodeRequest {
 struct DecodeProgress {
     quint64 frames = 0;
     quint64 truncatedFrames = 0;
-    bool missingRows = false;
     TimeRange time;
 };
 
-enum class DecodeError { None, Cancelled, MissingTool, UnsupportedTool, OpenFailed, Damaged, Crashed, Timeout, MergeFailed };
+enum class DecodeError { None, Cancelled, OpenFailed, Damaged };
 
 struct DecodeResult {
     DecodeProgress progress;
@@ -56,7 +55,7 @@ class Decoder final : public QObject {
     Q_OBJECT
 
 public:
-    explicit Decoder(QString tshark, QString mergecap = {}, QObject *parent = nullptr);
+    explicit Decoder(QObject *parent = nullptr);
     ~Decoder() override;
 
     void start(DecodeRequest request);

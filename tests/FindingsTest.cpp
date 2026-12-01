@@ -4,7 +4,6 @@
 #include <QFile>
 #include <QLabel>
 #include <QListWidget>
-#include <QProcess>
 #include <QPushButton>
 #include <QTableView>
 #include <QtTest>
@@ -67,8 +66,7 @@ void FindingsTest::labelsAndEvidence()
 void FindingsTest::negativeAndIncomplete()
 {
     const auto path = QStringLiteral(FIXTURE_DIR "/bulgusuz.pcapng");
-    const auto tools = Tools::discover();
-    Session session(tools);
+    Session session(Tools{});
     session.openFile(path);
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 10000);
     QCOMPARE(session.error(), DecodeError::None);
@@ -76,13 +74,8 @@ void FindingsTest::negativeAndIncomplete()
     QVERIFY(session.findings().dns.isEmpty());
     QVERIFY(session.findings().tcp.isEmpty());
 
-    QProcess reference;
-    reference.start(tools.tshark, {QStringLiteral("-n"), QStringLiteral("-r"), path,
-        QStringLiteral("-Y"), QStringLiteral("tcp.analysis.duplicate_ack"),
-        QStringLiteral("-T"), QStringLiteral("fields"), QStringLiteral("-e"), QStringLiteral("frame.number")});
-    QVERIFY(reference.waitForFinished(10000));
-    QCOMPARE(reference.exitCode(), 0);
-    QCOMPARE(reference.readAllStandardOutput().trimmed(), QByteArray("8"));
+    QCOMPARE(session.progress().frames, 8);
+    QCOMPARE(session.model().packet(6).description, session.model().packet(7).description);
 
     session.openFile(QStringLiteral(FIXTURE_DIR "/kesik.pcapng"));
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 10000);
@@ -120,10 +113,10 @@ void FindingsTest::boundedDnsTracking()
     frame.packet.destination = QStringLiteral("198.51.100.53");
     frame.packet.sourcePort = 55000;
     frame.packet.destinationPort = 53;
-    frame.dns = DnsMessage{false, 0, QByteArray("ornek.test"), 1, 1, 0};
+    frame.dns = {DnsMessage{false, 0, QByteArray("ornek.test"), 1, 1}};
     for (int i = 0; i <= Rules::PendingLimit; ++i) {
         frame.packet.frame = i + 1;
-        frame.dns->transaction = i;
+        frame.dns.front().transaction = i;
         rules.consume(frame);
     }
     const auto report = rules.finish(true);

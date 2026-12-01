@@ -28,6 +28,11 @@ QString timeLabel(qint64 epochNanoseconds)
         .toString(QDateTime::fromMSecsSinceEpoch(milliseconds), QStringLiteral("dd.MM.yyyy HH:mm:ss.zzz"));
 }
 
+QString timeLabel(const Packet &packet)
+{
+    return packet.hasTime ? timeLabel(packet.epochNanoseconds) : QStringLiteral("—");
+}
+
 QString protocolExplanation(Protocol protocol)
 {
     switch (protocol) {

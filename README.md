@@ -3,17 +3,17 @@
 AğPusula, ağ kayıtlarını incelemek için Türkçe bir masaüstü uygulamasıdır.
 PCAP ve PCAPNG dosyalarını açar, paketleri filtreler ve yakalamada gözlenen
 DNS ve TCP olaylarını çerçeve kanıtlarıyla açıklar. Canlı yakalamayı, seçilen
-yerel arayüzde normal kullanıcı oturumundan başlatır.
+yerel arayüzde normal kullanıcı oturumundan başlatır. AğPusula, Wireshark
+kurulumu olmadan çalışır. Dosya okuma, paket çözümleme, sıralama ve PCAPNG
+kaydı uygulamanın C++ bileşenleriyle yapılır.
 
 ## Derleme
 
 C++17 derleyicisi, CMake 3.21 veya üzeri ve Qt 6.4 veya üzeri gerekir.
-Linux ve macOS komutları Ninja kullanır. Testler Qt Test, Qt Network ve
-Python 3.8 veya üzerini kullanır. Qt’nin Türkçe `qtbase_tr` çevirisi
-dosya seçim penceresindeki düğmeleri yerelleştirir.
-Dosya incelemesi için TShark, canlı yakalama ve PCAPNG kaydı için ayrıca
-dumpcap ve mergecap kurun. Araçların aynı Wireshark kurulumundan gelmesi
-sürüm uyuşmazlığını önler. Uygulama TShark alanlarını ilk okumada denetler.
+Qt Core, Network ve Widgets çalışma zamanı modülleridir. Testler Qt Test
+ve Python 3.8 veya üzerini kullanır. Qt’nin Türkçe `qtbase_tr` çevirisi
+dosya seçim penceresindeki düğmeleri yerelleştirir. Canlı yakalama yardımcısı
+`agpusula-capture`, uygulamayla aynı dizine kurulur.
 
 ### Linux · Debian 13 ve Pardus 25.2
 
@@ -23,9 +23,9 @@ kabul adımları [kabul kaydında](docs/KABUL.md) yer alır.
 
 ```sh
 sudo apt update
-apt-cache policy qt6-base-dev cmake ninja-build tshark wireshark-common
+apt-cache policy qt6-base-dev cmake ninja-build libpcap-dev
 sudo apt install build-essential cmake ninja-build python3 qt6-base-dev \
-  qt6-translations-l10n tshark wireshark-common libcap2-bin
+  qt6-translations-l10n libpcap-dev libcap2-bin
 ```
 
 Depo kökünden derleyin, sınayın ve örnek kaydı açın. Diğer Linux
@@ -41,8 +41,10 @@ ctest --test-dir build --output-on-failure
 ```
 
 Yerel kurulum için `cmake --install build --prefix build/kurulum` komutunu
-kullanın. Çalıştırılabilir dosya `build/kurulum/bin/AgPusula` konumuna
-yazılır. Debian 13 derlemesi ve CTest sonuçları GitHub Actions’ta doğrulanır.
+kullanın. Program ve yardımcısı `build/kurulum/bin` dizinine yazılır.
+Debian 13’te yakalama yardımcısının çalışma zamanı paketi `libpcap0.8t64`
+paketidir. GitHub Actions, Debian 13 üzerinde sentetik testleri çalıştırır.
+[Debian libpcap paketi](https://packages.debian.org/trixie/libpcap0.8t64) ·
 [Linux iş akışı](.github/workflows/linux.yml)
 
 ### Windows · MSVC x64
@@ -52,13 +54,12 @@ iş yükünü, CMake’i ve Qt 6’nın **MSVC 2022 64-bit** bileşenini kurun.
 [Qt Windows gereksinimleri](https://doc.qt.io/qt-6.8/windows.html) ·
 [CMake Visual Studio üreteci](https://cmake.org/cmake/help/latest/generator/Visual%20Studio%2017%202022.html)
 
-Wireshark kurulumunda **TShark** bileşenini seçin. Canlı yakalama için
-Npcap gerekir. Aşağıdaki komutlar varsayılan Wireshark dizinini geçerli
-PowerShell oturumunun `PATH` değişkenine ekler.
-[Wireshark Windows kurulumu](https://www.wireshark.org/docs/wsug_html_chunked/ChBuildInstallWinInstall.html)
+Yakalama yardımcısını derlemek için Npcap SDK arşivini açın. Canlı yakalama
+için resmi Npcap sürücüsü gerekir. PCAP/PCAPNG dosyalarını inceleme ve
+CSV’ye aktarma sürücü kurulmadan çalışır. [Npcap SDK ve sürücü](https://npcap.com/#download)
 
 **Developer PowerShell for VS 2022** içinde depo köküne geçin ve
-`$qtDir` örneğini kurduğunuz Qt sürümünün diziniyle değiştirin.
+`$qtDir` ve `$npcapSdk` dizinlerini kurulumunuza göre ayarlayın.
 `/utf-8` Türkçe kaynak metinlerin kodlamasını belirler.
 `windeployqt`, Qt DLL’lerini ve Windows platform eklentisini
 `AgPusula.exe` yanına yerleştirir.
@@ -67,23 +68,26 @@ PowerShell oturumunun `PATH` değişkenine ekler.
 
 ```powershell
 $qtDir = 'C:\Qt\6.8.3\msvc2022_64'
-$env:Path = "$env:ProgramFiles\Wireshark;$env:Path"
-cmake -S . -B build-windows -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qtDir" -DCMAKE_CXX_FLAGS=/utf-8 -DBUILD_TESTING=OFF
+$npcapSdk = 'C:\SDK\npcap'
+$env:Path = "$qtDir\bin;$env:Path"
+cmake -S . -B build-windows -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qtDir" "-DAGPUSULA_PCAP_ROOT=$npcapSdk" -DCMAKE_CXX_FLAGS=/utf-8 -DBUILD_TESTING=ON
 cmake --build build-windows --config Release
+ctest --test-dir build-windows -C Release --output-on-failure
 & "$qtDir\bin\windeployqt.exe" .\build-windows\Release\AgPusula.exe
 .\build-windows\Release\AgPusula.exe .\tests\fixtures\etiketler-30.pcapng
 ```
 
-Windows doğrulaması bekliyor. Çalıştırılan testler
-[kabul kaydında](docs/KABUL.md) yer alır.
+Testleri derlemek için Python 3.8 veya üzerini `PATH` üzerinden erişilebilir
+hale getirin. Qt bağımlılıklarını yerleştirdikten sonra `AgPusula.exe` ve
+`agpusula-capture.exe` dosyalarını aynı dizinde tutun. Windows doğrulaması
+bekliyor. [Kabul kaydı](docs/KABUL.md)
 
 ### macOS
 
 Xcode Komut Satırı Araçları ve Homebrew olan bir Mac’te eksik geliştirme
 bağımlılıklarını kurmak için `brew install cmake ninja qt python` komutunu
-kullanın. Wireshark’ı `/Applications` altına yerleştirin. AğPusula araçları
-önce `PATH` içinde, ardından `/Applications/Wireshark.app/Contents/MacOS`
-altında arar. [Wireshark macOS kurulumu](https://www.wireshark.org/docs/wsug_html_chunked/ChBuildInstallOSXInstall.html)
+kullanın. Yakalama yardımcısı macOS SDK’sındaki libpcap başlıklarıyla
+derlenir ve sistem libpcap kütüphanesine bağlanır.
 
 Depo kökünden derleyin ve örnek kaydı açın. Qt özel bir konumdaysa
 yapılandırma komutuna `-DCMAKE_PREFIX_PATH=/qt/kurulum/yolu` ekleyin.
@@ -96,8 +100,29 @@ ctest --test-dir build --output-on-failure
 ```
 
 Finder açılışı için `open build/AgPusula.app` komutunu kullanın. Yerel
-kurulum için `cmake --install build --prefix build/kurulum` komutu paketi
-`build/kurulum/AgPusula.app` konumuna yazar.
+kurulum için `cmake --install build --prefix build/kurulum` komutu uygulamayı
+ve yardımcısını `build/kurulum/AgPusula.app` içine yazar. Bu yerel kurulum
+derlemede kullanılan Qt çalışma zamanına bağlanır.
+
+Qt çalışma zamanını da içeren bir Mac paketi oluşturmak için `qtpaths`
+ve `macdeployqt` komutlarını aynı Qt kurulumundan kullanın. Aşağıdaki
+komutlar Cocoa eklentisini, Türkçe Qt çevirisini ve iki çalıştırılabilir
+dosyanın Qt bağımlılıklarını pakete yerleştirir. [Qt macOS dağıtımı](https://doc.qt.io/qt-6/macos-deployment.html)
+
+```sh
+paket_dizini=$(mktemp -d /private/tmp/agpusula-dagitim.XXXXXX)
+cmake --install build --prefix "$paket_dizini"
+paket="$paket_dizini/AgPusula.app/Contents"
+mkdir -p "$paket/PlugIns/platforms" "$paket/Resources/translations"
+cp "$(qtpaths --query QT_INSTALL_PLUGINS)/platforms/libqcocoa.dylib" "$paket/PlugIns/platforms/"
+cp "$(qtpaths --query QT_INSTALL_TRANSLATIONS)/qtbase_tr.qm" "$paket/Resources/translations/"
+printf '%s\n' '[Paths]' 'Plugins=PlugIns' 'Translations=Resources/translations' > "$paket/Resources/qt.conf"
+macdeployqt "$paket_dizini/AgPusula.app" -no-plugins \
+  "-executable=$paket/MacOS/agpusula-capture" \
+  "-executable=$paket/PlugIns/platforms/libqcocoa.dylib"
+codesign --verify --deep --strict "$paket_dizini/AgPusula.app"
+open "$paket_dizini/AgPusula.app"
+```
 
 ## Örnekle başlayın
 
@@ -124,7 +149,12 @@ aralığı yükleyebilir. Kanıtı gizleyen filtreler gerektiğinde temizlenir.
 Bir satırı seçince **Ayrıntı** bölümünde çerçeve numarası, yerel saat,
 uçlar, bağlantı noktaları ve kısa bir Türkçe açıklama görünür.
 **Sözlük**, DNS, HTTP, TLS, ICMP, TCP ve UDP’yi açıklar. Tabloda
-ICMPv6 **ICMP** etiketiyle, kalan protokoller **Diğer** etiketiyle gösterilir.
+ICMPv6 **ICMP** etiketiyle, tanınmayan protokoller **Diğer** etiketiyle gösterilir.
+Çözümleyici Ethernet/VLAN, Linux cooked, geri döngü ve ham IPv4/IPv6
+bağlantı türlerini destekler. Web filtresi tanınan HTTP/1, açık HTTP/2 ve
+TLS/DTLS iletilerini gösterir. Şifreli HTTP içeriği ve QUIC çözümleme kapsamı
+dışındadır. DNS bulgusu standart port 53 trafiğinde karşılıklı IP, port,
+işlem kimliği ve soru eşleşmesine dayanır.
 
 ## Canlı yakalama
 
@@ -148,14 +178,28 @@ bölümler disk yazma hatasından sonra da incelenebilir.
 
 ### Yakalama izni
 
-- **macOS.** Wireshark dağıtımındaki `Install ChmodBPF.pkg` paketini
-  kullanın ve kullanıcı oturumunu yeniden açın. Yakalama erişimini yetkili
-  arayüzü açarak sınayın. [Wireshark macOS yakalama kurulumu](https://www.wireshark.org/docs/wsug_html_chunked/ChBuildInstallOSXInstall.html)
-- **Pardus.** Kurulu `wireshark-common` paketinin
-  `/usr/share/doc/wireshark-common/README.Debian` belgesini inceleyin.
-  Yöneticiniz paket yapılandırmasını ve `wireshark` grubu üyeliğini
-  ayarladıktan sonra oturumu yeniden açın. AğPusula’yı normal hesabınızdan
-  çalıştırın. [Wireshark Debian paket notu](https://sources.debian.org/src/wireshark/4.6.10-1/debian/README.Debian)
+- **macOS.** Yöneticiniz hesabınıza `/dev/bpf*` aygıtları için erişim
+  verebilir. `id -Gn` ve `ls -l /dev/bpf0` ile grup üyeliğini ve aygıt
+  izinlerini kontrol edin. Grup değişikliğinden sonra oturumu yeniden
+  açın. [libpcap macOS izinleri](https://github.com/the-tcpdump-group/libpcap/blob/master/doc/README.macos)
+- **Debian ve Pardus.** Yetkili bir yönetici, aşağıdaki örnekte kurulu
+  yakalama yardımcısına `CAP_NET_RAW` yetkisi verir ve çalıştırmayı
+  `agpusula` grubuyla sınırlar. `$USER`, yetkili normal hesabın adı olmalıdır.
+  Oturumu yeniden açıp `/opt/agpusula/bin/AgPusula` dosyasını normal
+  hesabınızla çalıştırın. Yardımcı güncellendiğinde grup, mod ve yetkiyi
+  yeniden uygulayın. [Debian yetki belgeleri](https://manpages.debian.org/trixie/manpages/capabilities.7.en.html)
+- **Windows.** Npcap sürücüsünü kurun. Yakalama erişimi sürücünün kurulum
+  seçimine ve hesap izinlerine bağlıdır. [Npcap kullanım kılavuzu](https://npcap.com/guide/npcap-users-guide.html)
+
+```sh
+sudo groupadd -f agpusula
+sudo cmake --install build --prefix /opt/agpusula
+sudo chown root:agpusula /opt/agpusula/bin/agpusula-capture
+sudo chmod 0750 /opt/agpusula/bin/agpusula-capture
+sudo setcap cap_net_raw=ep /opt/agpusula/bin/agpusula-capture
+sudo usermod -aG agpusula "$USER"
+getcap /opt/agpusula/bin/agpusula-capture
+```
 
 ## Doğrulama ve kayıtlar
 

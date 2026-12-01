@@ -27,7 +27,7 @@ QVariant PacketTableModel::data(const QModelIndex &index, int role) const
 
     const auto &entry = packet(index.row());
     switch (index.column()) {
-    case Time: return timeLabel(entry.epochNanoseconds);
+    case Time: return timeLabel(entry);
     case Source: return entry.source;
     case Destination: return entry.destination;
     case Label: return protocolLabel(entry.primary);

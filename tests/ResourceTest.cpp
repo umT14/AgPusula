@@ -1,4 +1,5 @@
 #include "ui/MainWindow.h"
+#include "capture/CaptureFile.h"
 #include "Support.h"
 
 #include <QComboBox>
@@ -8,22 +9,26 @@
 #include <QTableView>
 #include <QTemporaryDir>
 #include <QtTest>
-#ifdef Q_OS_UNIX
-#include <sys/stat.h>
-#endif
+#include <QtEndian>
 
 using namespace agp;
 
 namespace {
 
-QList<QByteArray> frameIds(const QString &tshark, const QString &path)
+QList<quint16> frameIds(const QString &path)
 {
-    QProcess tool;
-    tool.start(tshark, {QStringLiteral("-n"), QStringLiteral("-r"), path,
-        QStringLiteral("-T"), QStringLiteral("fields"), QStringLiteral("-e"), QStringLiteral("ip.id")});
-    if (!tool.waitForFinished(10000) || tool.exitStatus() != QProcess::NormalExit || tool.exitCode())
+    CaptureFileReader reader;
+    if (reader.open(path) != CaptureRead::Ready)
         return {};
-    return tool.readAllStandardOutput().trimmed().split('\n');
+    QList<quint16> ids;
+    RawFrame frame;
+    auto status = reader.next(frame);
+    for (; status == CaptureRead::Frame; status = reader.next(frame)) {
+        if (frame.linkType != 1 || frame.bytes.size() < 20)
+            return {};
+        ids.append(qFromBigEndian<quint16>(frame.bytes.constData() + 18));
+    }
+    return status == CaptureRead::End ? ids : QList<quint16>{};
 }
 
 } // namespace
@@ -117,34 +122,12 @@ void ResourceTest::packetLimitAndCsvDuringUpdates()
 void ResourceTest::fullRing()
 {
     QVERIFY(prepareLoadFixtures());
-    const auto tools = Tools::discover();
-    Session session(tools);
+    Session session(Tools{QStringLiteral(CAPTURE_HELPER)});
     CaptureOptions options;
     const auto source = files_.filePath(QStringLiteral("halka-yuk.pcapng"));
-#ifdef Q_OS_UNIX
-    options.syntheticInput = files_.filePath(QStringLiteral("halka.giris"));
-    QCOMPARE(::mkfifo(QFile::encodeName(options.syntheticInput).constData(), 0600), 0);
-    QProcess feeder;
-    feeder.start(QStringLiteral(PYTHON_EXECUTABLE), {QStringLiteral("-c"), QStringLiteral(
-        "import struct, sys, time\n"
-        "with open(sys.argv[1], 'rb') as source, open(sys.argv[2], 'wb', buffering=0) as pipe:\n"
-        "    packet = 0\n"
-        "    while header := source.read(8):\n"
-        "        kind, size = struct.unpack('<II', header)\n"
-        "        pipe.write(header + source.read(size - 8))\n"
-        "        packet += kind == 6\n"
-        "        if packet >= 955 and packet % 15 == 14:\n"
-        "            time.sleep(.28)\n"), source, options.syntheticInput});
-    QVERIFY(feeder.waitForStarted());
-#else
     options.syntheticInput = source;
-#endif
     session.startCapture(QStringLiteral("sentetik"), options);
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 20000);
-#ifdef Q_OS_UNIX
-    QVERIFY(feeder.state() == QProcess::NotRunning || feeder.waitForFinished());
-    QCOMPARE(feeder.exitCode(), 0);
-#endif
     QCOMPARE(session.captureError(), CaptureError::None);
     QCOMPARE(session.error(), DecodeError::None);
     const auto &ring = session.ring();
@@ -156,6 +139,13 @@ void ResourceTest::fullRing()
     QVERIFY(ring.peakSegmentBytes <= SegmentByteLimit);
     QVERIFY(ring.peakBytes > 59000000 && ring.peakBytes <= SegmentCountLimit * SegmentByteLimit);
     QVERIFY(!ring.gap);
+    qint64 retainedBytes = 0;
+    for (const auto &part : ring.closed) {
+        QCOMPARE(QFileInfo(part.path).size(), part.bytes);
+        QVERIFY(part.bytes <= SegmentByteLimit);
+        retainedBytes += part.bytes;
+    }
+    QVERIFY(retainedBytes <= ring.peakBytes);
     const auto retained = session.retainedFrames();
     QVERIFY(retained < ring.captured.value_or(0));
     QCOMPARE(session.progress().frames, retained);
@@ -163,9 +153,12 @@ void ResourceTest::fullRing()
     QVERIFY(session.saveCapture(path));
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 15000);
     QVERIFY(!session.unsaved());
-    const auto reference = frameIds(tools.tshark, source);
+    QCOMPARE(QFileInfo(path).size(), retainedBytes);
+    const auto reference = frameIds(source);
     QCOMPARE(reference.size(), 1005);
-    const auto saved = frameIds(tools.tshark, path);
+    for (qsizetype i = 0; i < reference.size(); ++i)
+        QCOMPARE(reference.at(i), i + 1);
+    const auto saved = frameIds(path);
     QCOMPARE(saved, reference.last(static_cast<qsizetype>(retained)));
     qInfo() << "Varsayılan halka" << ring.latestRotation << "bölüm, tepe" << ring.peakFiles
             << "dosya," << ring.peakSegmentBytes << "bayt/dosya," << ring.peakBytes
@@ -174,40 +167,19 @@ void ResourceTest::fullRing()
 
 void ResourceTest::slowPreviewAndRepeatedStop()
 {
-#ifdef Q_OS_UNIX
-    auto tools = Tools::discover();
-    const test::Environment realTool("AGPUSULA_REAL_TSHARK", QFile::encodeName(tools.tshark));
-    const test::Environment slowdown("AGPUSULA_FAKE_PREVIEW_MS", "950");
-    tools.tshark = QStringLiteral(FAKE_TOOL);
-    Session session(tools);
+    QVERIFY(prepareLoadFixtures());
+    Session session(Tools{QStringLiteral(CAPTURE_HELPER)});
+    const auto input = files_.filePath(QStringLiteral("yuk-12000.pcapng"));
     for (int cycle = 0; cycle < 2; ++cycle) {
-        const auto pipe = files_.filePath(QStringLiteral("giris-%1").arg(cycle));
-        QCOMPARE(::mkfifo(QFile::encodeName(pipe).constData(), 0600), 0);
-        QProcess feeder;
-        feeder.start(QStringLiteral(PYTHON_EXECUTABLE), {QStringLiteral("-c"), QStringLiteral(
-            "import sys, time\n"
-            "with open(sys.argv[1], 'rb') as source, open(sys.argv[2], 'wb', buffering=0) as pipe:\n"
-            "    pipe.write(source.read(24))\n"
-            "    body = source.read()\n"
-            "    try:\n"
-            "        for _ in range(30):\n"
-            "            pipe.write(body * 12)\n"
-            "            time.sleep(.16)\n"
-            "    except BrokenPipeError:\n"
-            "        pass\n"), QStringLiteral(FIXTURE_DIR "/ornek.pcap"), pipe});
-        QVERIFY(feeder.waitForStarted());
-        session.startCapture(QStringLiteral("sentetik"), {2, 1, 3, pipe});
+        session.startCapture(QStringLiteral("sentetik"), {2, 1, 3, input, {}, 1});
         QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Capturing, 5000);
+        QTest::qSleep(600);
         QTRY_VERIFY_WITH_TIMEOUT(session.ring().latestRotation > 12 && session.hasPreviewGap(), 5000);
         QVERIFY(session.peakPreviewQueue() > 0 && session.peakPreviewQueue() <= 3);
         const auto pid = session.ring().processId;
         QVERIFY(test::processExists(pid));
         session.stopCapture();
         QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 12000);
-        if (feeder.state() != QProcess::NotRunning) {
-            feeder.kill();
-            QVERIFY(feeder.waitForFinished());
-        }
         QCOMPARE(session.captureError(), CaptureError::None);
         QCOMPARE(session.error(), DecodeError::None);
         QVERIFY(!test::processExists(pid));
@@ -215,13 +187,10 @@ void ResourceTest::slowPreviewAndRepeatedStop()
         QVERIFY(session.progress().frames > 0);
         QCOMPARE(session.progress().frames, session.retainedFrames());
         QVERIFY(session.hasPreviewGap());
-        qInfo() << "Yavaş kod çözücü, döngü" << cycle + 1 << "kuyruk tepesi" << session.peakPreviewQueue()
-                << "önizleme boşluğu" << session.hasPreviewGap() << "kapanan dumpcap PID" << pid;
+        qInfo() << "Geciken arayüz, döngü" << cycle + 1 << "kuyruk tepesi" << session.peakPreviewQueue()
+                << "önizleme boşluğu" << session.hasPreviewGap() << "kapanan yakalama yardımcısı PID" << pid;
         session.discardRecording();
     }
-#else
-    QSKIP("Bu sınama UNIX adlandırılmış borusu gerektirir.");
-#endif
 }
 
 void ResourceTest::keyboardFlow()
