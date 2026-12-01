@@ -7,7 +7,7 @@
 | Ortam | Sürüm ve kapsam |
 | --- | --- |
 | M4 MacBook Air | macOS 27.0.1 (26A434), arm64, Apple Clang 21.0.0, CMake 4.4.5, Ninja 1.13.2, Qt 6.12.0 ve macOS sistem libpcap’i. Sekiz CTest hedefi geçti. Qt Widgets testleri `offscreen` çalıştı. Uygulama ve yardımcısı CMake ile kuruldu. Kurulu uygulama Cocoa ile açıldı. |
-| Debian Linux CI | GitHub Actions iş akışı Debian 13 kapsayıcısında dağıtım Qt paketleri ve libpcap ile derleme ve CTest çalıştırır. Paket sürümleri iş günlüğündeki **Ortamı kaydet** adımındadır. [Linux doğrulamaları](https://github.com/umT14/AgPusula/actions/workflows/linux.yml) |
+| Debian Linux CI | Ubuntu 24.04 amd64 çalıştırıcısındaki Debian 13 kapsayıcısında, `6334735` commit’i dağıtım Qt paketleri ve libpcap ile derlendi. Sekiz CTest hedefi geçti. Paket sürümleri iş günlüğündeki **Ortamı kaydet** adımındadır. [Debian doğrulaması](https://github.com/umT14/AgPusula/actions/runs/46715179868/job/142885195595) |
 | Pardus 25.2 XFCE ve GNOME | Hedef masaüstü oturumlarına erişim bekleniyor. Temiz kurulum, arayüz izni ve masaüstü kabul adımları aşağıdadır. |
 | Windows x64 | MSVC derlemesi ve Npcap ile canlı yakalama doğrulaması bekleniyor. [Windows derleme adımları](../README.md#windows--msvc-x64) |
 
@@ -30,7 +30,7 @@ AddressSanitizer ve UndefinedBehaviorSanitizer etkin bir derlemede de geçti.
 
 | ID | Durum | Kanıt |
 | --- | --- | --- |
-| T1 · Kurulum | Mac geçti. Pardus ve Windows masaüstleri bekliyor. | Kurulu arm64 uygulama ve Qt çalışma zamanını içeren paket, Wireshark araçlarının bulunmadığı `PATH` ile normal hesapta Cocoa üzerinden başlatıldı. Her iki pakette yardımcı `lo0` arayüzünü listeledi. |
+| T1 · Kurulum | Mac ve Debian derlemesi geçti. Pardus ve Windows masaüstleri bekliyor. | Kurulu arm64 uygulama ve Qt çalışma zamanını içeren paket, Wireshark araçlarının bulunmadığı `PATH` ile normal hesapta Cocoa üzerinden başlatıldı. Her iki pakette yardımcı `lo0` arayüzünü listeledi. |
 | T2 · Canlı yakalama | Mac normal hesabı geçti. Pardus bekliyor. | `lo0` kaydı 60,044 saniye sürdü. İlk önizleme 2,194 saniyede geldi. 26 bölümde 724 çerçeve PCAPNG olarak kaydedildi ve yeniden açıldı. Dosyada 240 DNS yükü ve 240 HTTP çerçevesi doğrulandı. |
 | T3 · Dosya doğruluğu | Mac geçti. | `ornek-1500.pcapng` 1.500 satır açtı. `pencere-2001.pcapng` önce 2–2.001 aralığını, sonra 1. çerçeveyi gösterdi. `ornek.pcap` 7 çerçeve açtı. `kesik.pcapng` için uyarı ve 6 okunabilir çerçeve doğrulandı. Büyük/küçük bayt sırası, PCAPNG zaman çözünürlüğü ve birden çok arayüz kimliği sınandı. |
 | T4 · Etiketler ve kurallar | Mac geçti. | `etiketler-30.tsv` ile 30/30 etiket eşleşti. Yanıtsız DNS sorgusunun kanıtı 1, iki NXDOMAIN yanıtı 4 ve 28, TCP kanıtı 30. çerçeveydi. `bulgusuz.pcapng` iki kural için de boş sonuç verdi. VLAN ve IPv6, parçalı DNS, sırası değişen TCP/53 verisi, TLS, açık HTTP/2 ve bozuk DNS ayrıştırması sınandı. |
