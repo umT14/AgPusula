@@ -62,10 +62,15 @@ CaptureError processError(int code)
     return CaptureError::Failed;
 }
 
-CaptureError launchError(const QString &path)
+CaptureError launchError(const QProcess &process)
 {
-    const QFileInfo helper(path);
-    return helper.exists() && !helper.isExecutable() ? CaptureError::Permission : CaptureError::MissingTool;
+    return QFileInfo(process.program()).isFile() ? CaptureError::HelperLaunch : CaptureError::MissingTool;
+}
+
+QString helperDiagnostic(const QString &program, const QString &detail)
+{
+    return detail.isEmpty() ? QString{} : QCoreApplication::translate("Capture", "Yardımcı dosyası %1\n%2")
+        .arg(QDir::toNativeSeparators(program), detail);
 }
 
 } // namespace
@@ -103,19 +108,21 @@ public:
         connect(process_, &QProcess::readyReadStandardError, this, &CaptureWorker::readError);
         connect(process_, &QProcess::finished, this, &CaptureWorker::finished);
         connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart)
-                complete(launchError(helper_));
+            if (error == QProcess::FailedToStart) {
+                diagnostic_ = process_->errorString();
+                complete(launchError(*process_));
+            }
         });
         connect(listing_, &QProcess::readyReadStandardOutput, this, &CaptureWorker::readListing);
-        listing_->setStandardErrorFile(QProcess::nullDevice());
         connect(listing_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
             readListing();
+            const auto diagnostic = QString::fromUtf8(listing_->readAllStandardError().right(2048)).trimmed();
             sendInterfaces(parseInterfaces(listingOutput_), status == QProcess::NormalExit
-                ? processError(code) : CaptureError::Failed);
+                ? processError(code) : CaptureError::Failed, diagnostic);
         });
         connect(listing_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart)
-                sendInterfaces({}, launchError(helper_));
+                sendInterfaces({}, launchError(*listing_), listing_->errorString());
         });
         connect(listingTimer_, &QTimer::timeout, listing_, &QProcess::kill);
     }
@@ -150,6 +157,7 @@ public:
         stopping_ = sentTerminate_ = false;
         outputPartial_.clear();
         errorPartial_.clear();
+        diagnostic_.clear();
         pendingUpdate_ = std::make_shared<std::atomic_bool>(false);
         if (helper_.isEmpty()) {
             complete(CaptureError::MissingTool);
@@ -226,11 +234,12 @@ private:
             listingOutput_.append(bytes.left(limit - listingOutput_.size()));
     }
 
-    void sendInterfaces(const QList<Interface> &interfaces, CaptureError error)
+    void sendInterfaces(const QList<Interface> &interfaces, CaptureError error, const QString &diagnostic = {})
     {
         listingTimer_->stop();
-        QMetaObject::invokeMethod(owner_, [owner = owner_, interfaces, error] {
-            emit owner->interfacesReady(interfaces, error);
+        const auto detail = error == CaptureError::None ? QString{} : helperDiagnostic(helper_, diagnostic);
+        QMetaObject::invokeMethod(owner_, [owner = owner_, interfaces, error, detail] {
+            emit owner->interfacesReady(interfaces, error, detail);
         }, Qt::QueuedConnection);
     }
 
@@ -276,6 +285,8 @@ private:
                     ring_.peakBytes = std::max(ring_.peakBytes, fields.at(1).toLongLong());
                     ring_.peakSegmentBytes = std::max(ring_.peakSegmentBytes, fields.at(2).toLongLong());
                 }
+            } else if (!line.isEmpty()) {
+                diagnostic_ = QString::fromUtf8(line.left(2048));
             }
         });
     }
@@ -358,6 +369,8 @@ private:
     {
         readOutput();
         readError();
+        if (!errorPartial_.trimmed().isEmpty())
+            diagnostic_ = QString::fromUtf8(errorPartial_.left(2048)).trimmed();
         auto error = forced_;
         if (error == CaptureError::None && !(stopping_ && !ring_.started)) {
             if (status == QProcess::CrashExit)
@@ -379,7 +392,8 @@ private:
         startup_->stop();
         stoppingTimer_->stop();
         ring_.processId = 0;
-        QMetaObject::invokeMethod(owner_, [owner = owner_, id = id_, result = CaptureResult{ring_, error}] {
+        const auto detail = error == CaptureError::None ? QString{} : helperDiagnostic(helper_, diagnostic_);
+        QMetaObject::invokeMethod(owner_, [owner = owner_, id = id_, result = CaptureResult{ring_, error, detail}] {
             emit owner->stopped(id, result);
         }, Qt::QueuedConnection);
         id_ = 0;
@@ -406,6 +420,7 @@ private:
     QByteArray outputPartial_;
     QByteArray errorPartial_;
     QByteArray listingOutput_;
+    QString diagnostic_;
     std::shared_ptr<std::atomic_bool> pendingUpdate_;
 };
 
@@ -450,7 +465,7 @@ QString permissionHelp()
     return QCoreApplication::translate("Capture", "Yöneticinizden Npcap sürücüsünün yakalama erişimini kontrol etmesini isteyin.");
 #else
     return QCoreApplication::translate("Capture",
-        "Yöneticinizden yakalama yardımcısının ağ yetkisini ve agpusula grubundaki üyeliğinizi kontrol etmesini isteyin.");
+        "Yöneticinizden agpusula-capture dosyasındaki CAP_NET_RAW yetkisini ve dosyanın grubuna üyeliğinizi kontrol etmesini isteyin.");
 #endif
 }
 

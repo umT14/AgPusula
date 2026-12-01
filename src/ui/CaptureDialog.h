@@ -23,7 +23,7 @@ signals:
     void startRequested(const QString &interface);
 
 private:
-    void receiveInterfaces(const QList<Interface> &interfaces, CaptureError error);
+    void receiveInterfaces(const QList<Interface> &interfaces, CaptureError error, const QString &diagnostic);
     void refresh();
 
     Session *session_;

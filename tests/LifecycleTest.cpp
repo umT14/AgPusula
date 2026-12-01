@@ -11,6 +11,7 @@ class LifecycleTest : public QObject {
 
 private slots:
     void missingTools();
+    void failedHelperLaunchShowsPath();
     void deniedThenOffline();
     void cancelledReaderAndClose();
     void captureFailures_data();
@@ -27,6 +28,36 @@ void LifecycleTest::missingTools()
     QCOMPARE(missing.progress().frames, 7);
     missing.startCapture(QStringLiteral("test0"));
     QCOMPARE(missing.captureError(), CaptureError::MissingTool);
+}
+
+void LifecycleTest::failedHelperLaunchShowsPath()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("agpusula-capture.exe"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(file.write("#!/agpusula-var-olmayan-yorumlayici\n") > 0);
+    file.close();
+    QVERIFY(file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    Session session(Tools{path});
+    auto listingError = CaptureError::None;
+    QString listingDiagnostic;
+    connect(&session, &Session::interfacesReady, this, [&](const QList<Interface> &, CaptureError error,
+                                                         const QString &diagnostic) {
+        listingError = error;
+        listingDiagnostic = diagnostic;
+    });
+    session.listInterfaces();
+    QTRY_COMPARE(listingError, CaptureError::HelperLaunch);
+    QVERIFY(listingDiagnostic.startsWith(QStringLiteral("Yardımcı dosyası ") + QDir::toNativeSeparators(path)));
+    QVERIFY(!listingDiagnostic.section(QLatin1Char('\n'), 1).isEmpty());
+
+    session.startCapture(QStringLiteral("test0"));
+    QTRY_COMPARE(session.state(), Session::State::Review);
+    QCOMPARE(session.captureError(), CaptureError::HelperLaunch);
+    QVERIFY(session.status().contains(listingDiagnostic));
 }
 
 void LifecycleTest::deniedThenOffline()

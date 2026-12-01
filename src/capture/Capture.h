@@ -15,7 +15,8 @@ struct Interface {
     bool loopback = false;
 };
 
-enum class CaptureError { None, MissingTool, BackendUnavailable, Directory, Permission, DiskFull, Budget, Timeout, Crashed, Failed };
+enum class CaptureError { None, MissingTool, HelperLaunch, BackendUnavailable, Directory, Permission, DiskFull,
+                          Budget, Timeout, Crashed, Failed };
 
 struct CaptureOptions {
     int seconds = 2;
@@ -44,6 +45,7 @@ struct RingSnapshot {
 struct CaptureResult {
     RingSnapshot ring;
     CaptureError error = CaptureError::None;
+    QString diagnostic;
 };
 
 class CaptureWorker;
@@ -61,7 +63,7 @@ public:
     void stop();
 
 signals:
-    void interfacesReady(const QList<agp::Interface> &interfaces, agp::CaptureError error);
+    void interfacesReady(const QList<agp::Interface> &interfaces, agp::CaptureError error, const QString &diagnostic);
     void preview(quint64 session, const agp::RingSnapshot &ring);
     void stopped(quint64 session, const agp::CaptureResult &result);
 

@@ -201,6 +201,39 @@ sudo usermod -aG agpusula "$USER"
 getcap /opt/agpusula/bin/agpusula-capture
 ```
 
+#### Debian ve Pardus’ta izin tanısı
+
+Canlı yakalama, açılan `AgPusula` dosyasının yanındaki `agpusula-capture`
+dosyasını çalıştırır. Örneğin `build/AgPusula` ile
+`/opt/agpusula/bin/AgPusula` farklı yardımcıları kullanır. Dosya yetkisini
+kurulu yardımcıya verin ve uygulamayı normal kullanıcı hesabınızdan aynı
+kurulum dizininde açın. AğPusula’nın standart yakalaması için
+`cap_net_raw=ep` yeterlidir. Sınırlı bir ortamda `CAP_NET_ADMIN` de
+istenirse Linux yardımcının çalıştırılmasını reddedebilir.
+[Linux dosya yetkileri](https://manpages.debian.org/trixie/manpages/capabilities.7.en.html)
+
+Aşağıdaki komutları uygulamayı açtığınız normal kullanıcı oturumunda
+çalıştırın. `uygulama` değişkenini açtığınız dosyanın gerçek yoluna göre
+ayarlayın. `--check-interface` belirtilen arayüzü açıp kapatır ve kayıt dosyası yazmaz.
+
+```sh
+uygulama=/opt/agpusula/bin/AgPusula
+yardimci="$(dirname "$(readlink -f "$uygulama")")/agpusula-capture"
+id -Gn
+stat -c '%A %U:%G %n' "$yardimci"
+getcap "$yardimci"
+findmnt -T "$yardimci" -no TARGET,OPTIONS
+awk '/^(CapBnd|NoNewPrivs):/' "/proc/$$/status"
+"$yardimci" --check-interface lo
+```
+
+`getcap` çıktısı seçilen yardımcı için `cap_net_raw=ep` göstermeli.
+Hesabın grubunu değiştirdiyseniz masaüstü veya SSH oturumunu kapatıp yeniden
+açın. `nosuid` bağlama seçeneği veya `NoNewPrivs: 1` etkinse dosya yetkisi
+işleme verilmeyebilir. Yönetici, yardımcının kurulum konumunu ve işlemi
+başlatan hizmetin yetki ayarlarını doğrulayabilir.
+[Linux execve belgeleri](https://manpages.debian.org/trixie/manpages-dev/execve.2.en.html)
+
 ## Doğrulama ve kayıtlar
 
 - [T1–T9 kabul kaydı](docs/KABUL.md) koşulan testleri, ölçümleri ve Pardus

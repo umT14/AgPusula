@@ -38,6 +38,20 @@ void output(FILE *stream, const QByteArray &line)
     std::fflush(stream);
 }
 
+CaptureExit failure(CaptureExit code, const QString &message, const char *detail = nullptr)
+{
+    auto text = message;
+    if (detail && *detail)
+        text += QStringLiteral(" (%1)").arg(QString::fromLocal8Bit(detail).simplified());
+    output(stderr, text.toUtf8() + '\n');
+    return code;
+}
+
+bool denied(int error)
+{
+    return error == EACCES || error == EPERM;
+}
+
 bool parentStopped()
 {
 #ifdef Q_OS_WIN
@@ -56,7 +70,7 @@ bool parentStopped()
 struct PcapApi {
 #define PCAP_FUNCTIONS(X) \
     X(pcap_findalldevs) X(pcap_freealldevs) X(pcap_create) X(pcap_close) X(pcap_set_snaplen) \
-    X(pcap_set_timeout) X(pcap_set_immediate_mode) X(pcap_activate) X(pcap_setnonblock) \
+    X(pcap_set_timeout) X(pcap_set_immediate_mode) X(pcap_activate) X(pcap_setnonblock) X(pcap_geterr) \
     X(pcap_datalink) X(pcap_compile) X(pcap_setfilter) X(pcap_freecode) X(pcap_next_ex) X(pcap_stats)
 #ifdef Q_OS_WIN
 #define DECLARE(name) decltype(&::name) name = nullptr;
@@ -95,8 +109,10 @@ CaptureExit listInterfaces(const PcapApi &api)
 {
     char error[PCAP_ERRBUF_SIZE]{};
     pcap_if_t *devices = nullptr;
+    errno = 0;
     if (api.pcap_findalldevs(&devices, error) != 0)
-        return CaptureExit::Failed;
+        return failure(denied(errno) ? CaptureExit::Permission : CaptureExit::Failed,
+                       QStringLiteral("Yerel arayüzler listelenemedi."), error);
     const std::unique_ptr<pcap_if_t, decltype(api.pcap_freealldevs)> owner(devices, api.pcap_freealldevs);
     QJsonArray interfaces;
     for (auto *device = devices; device; device = device->next) {
@@ -282,21 +298,40 @@ int linkType(int native)
     return native;
 }
 
-CaptureExit capture(const PcapApi &api, RingWriter &ring, const QString &device, const QString &filter)
+using PcapHandle = std::unique_ptr<pcap_t, decltype(&::pcap_close)>;
+
+CaptureExit openInterface(const PcapApi &api, const QString &device, PcapHandle &input)
 {
     char error[PCAP_ERRBUF_SIZE]{};
-    const std::unique_ptr<pcap_t, decltype(api.pcap_close)> input(
-        api.pcap_create(device.toLocal8Bit().constData(), error), api.pcap_close);
-    if (!input || api.pcap_set_snaplen(input.get(), snapshot) || api.pcap_set_timeout(input.get(), 100))
-        return CaptureExit::Failed;
+    if (device.isEmpty())
+        return failure(CaptureExit::Failed, QStringLiteral("Yakalama için bir arayüz adı belirtin."));
+    const auto name = device.toLocal8Bit();
+    errno = 0;
+    input.reset(api.pcap_create(name.constData(), error));
+    if (!input)
+        return failure(denied(errno) ? CaptureExit::Permission : CaptureExit::Failed,
+                       QStringLiteral("%1 arayüzü hazırlanamadı.").arg(device), error);
+    if (api.pcap_set_snaplen(input.get(), snapshot) || api.pcap_set_timeout(input.get(), 100))
+        return failure(CaptureExit::Failed, QStringLiteral("Yakalama ayarları uygulanamadı."), api.pcap_geterr(input.get()));
     api.pcap_set_immediate_mode(input.get(), 1);
     errno = 0;
     const auto activated = api.pcap_activate(input.get());
-    if (activated == PCAP_ERROR_PERM_DENIED || activated == PCAP_ERROR_PROMISC_PERM_DENIED
-        || (activated == PCAP_ERROR && (errno == EACCES || errno == EPERM)))
-        return CaptureExit::Permission;
-    if (activated < 0 || api.pcap_setnonblock(input.get(), 1, error))
-        return CaptureExit::Failed;
+    if (activated < 0) {
+        const bool permission = activated == PCAP_ERROR_PERM_DENIED || activated == PCAP_ERROR_PROMISC_PERM_DENIED
+            || (activated == PCAP_ERROR && denied(errno));
+        return failure(permission ? CaptureExit::Permission : CaptureExit::Failed,
+                       QStringLiteral("%1 arayüzü açılamadı.").arg(device), api.pcap_geterr(input.get()));
+    }
+    if (api.pcap_setnonblock(input.get(), 1, error))
+        return failure(CaptureExit::Failed, QStringLiteral("Yakalama arayüzü ayarlanamadı."), error);
+    return CaptureExit::Success;
+}
+
+CaptureExit capture(const PcapApi &api, RingWriter &ring, const QString &device, const QString &filter)
+{
+    PcapHandle input(nullptr, api.pcap_close);
+    if (const auto result = openInterface(api, device, input); result != CaptureExit::Success)
+        return result;
     const int link = linkType(api.pcap_datalink(input.get()));
     if (link < 0 || link > std::numeric_limits<quint16>::max())
         return CaptureExit::Failed;
@@ -355,6 +390,7 @@ CaptureExit run(const QStringList &args)
 {
     QCommandLineParser parser;
     const QCommandLineOption listing(QStringLiteral("list"));
+    const QCommandLineOption check(QStringLiteral("check-interface"), {}, QStringLiteral("arayüz"));
     const QCommandLineOption device(QStringLiteral("interface"), {}, QStringLiteral("arayüz"));
     const QCommandLineOption directory(QStringLiteral("directory"), {}, QStringLiteral("dizin"));
     const QCommandLineOption seconds(QStringLiteral("seconds"), {}, QStringLiteral("saniye"));
@@ -363,12 +399,22 @@ CaptureExit run(const QStringList &args)
     const QCommandLineOption input(QStringLiteral("input"), {}, QStringLiteral("dosya"));
     const QCommandLineOption interval(QStringLiteral("interval"), {}, QStringLiteral("milisaniye"));
     const QCommandLineOption filter(QStringLiteral("filter"), {}, QStringLiteral("filtre"));
-    parser.addOptions({listing, device, directory, seconds, kilobytes, files, input, interval, filter});
+    parser.addOptions({listing, check, device, directory, seconds, kilobytes, files, input, interval, filter});
     if (!parser.parse(args) || !parser.positionalArguments().isEmpty())
         return CaptureExit::Failed;
     PcapApi api;
     if (parser.isSet(listing))
         return api.load() ? listInterfaces(api) : CaptureExit::BackendUnavailable;
+    if (parser.isSet(check)) {
+        if (!api.load())
+            return failure(CaptureExit::BackendUnavailable, QStringLiteral("Npcap sürücüsü yüklenemedi."));
+        PcapHandle handle(nullptr, api.pcap_close);
+        const auto name = parser.value(check);
+        const auto result = openInterface(api, name, handle);
+        if (result == CaptureExit::Success)
+            output(stdout, QStringLiteral("%1 arayüzünde yakalama izni doğrulandı.\n").arg(name).toUtf8());
+        return result;
+    }
     const QDir target(parser.value(directory));
     const int duration = parser.value(seconds).toInt();
     const int size = parser.value(kilobytes).toInt();

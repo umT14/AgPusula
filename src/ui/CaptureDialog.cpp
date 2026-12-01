@@ -68,7 +68,7 @@ void CaptureDialog::showSetup()
     activateWindow();
 }
 
-void CaptureDialog::receiveInterfaces(const QList<Interface> &interfaces, CaptureError error)
+void CaptureDialog::receiveInterfaces(const QList<Interface> &interfaces, CaptureError error, const QString &diagnostic)
 {
     const QSignalBlocker blocker(devices_);
     devices_->clear();
@@ -84,10 +84,14 @@ void CaptureDialog::receiveInterfaces(const QList<Interface> &interfaces, Captur
         listingStatus_ = tr("Arayüzler listelenemedi. %1").arg(permissionHelp());
     else if (error == CaptureError::MissingTool)
         listingStatus_ = tr("Uygulamanın yanında ağ yakalama yardımcısı bulunamadı.");
+    else if (error == CaptureError::HelperLaunch)
+        listingStatus_ = tr("Yakalama yardımcısı çalıştırılamadı. %1").arg(permissionHelp());
     else if (error == CaptureError::BackendUnavailable)
         listingStatus_ = tr("Canlı yakalama sürücüsü yüklenemedi. Npcap kurulumunu kontrol edin.");
     else
         listingStatus_ = tr("Yerel arayüz listesi okunamadı.");
+    if (error != CaptureError::None && !diagnostic.isEmpty())
+        listingStatus_ += QLatin1Char('\n') + diagnostic;
     refresh();
 }
 
@@ -109,7 +113,7 @@ void CaptureDialog::refresh()
         description_->clear();
     }
     const auto &tools = session_->tools();
-    if (session_->isRecording() || session_->captureError() != CaptureError::None) {
+    if (session_->isRecording() || (listingStatus_.isEmpty() && session_->captureError() != CaptureError::None)) {
         auto text = session_->status();
         const auto retention = session_->retentionStatus();
         if (!retention.isEmpty())

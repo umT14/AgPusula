@@ -190,6 +190,7 @@ void LiveCheck::deniedLoopback()
     }
     QCOMPARE(session.captureError(), CaptureError::Permission);
     QVERIFY(session.status().contains(QStringLiteral("yakalama izni yok")));
+    QVERIFY(session.status().contains(QStringLiteral("%1 arayüzü açılamadı.").arg(device)));
     qInfo().noquote() << session.status();
     session.openFile(QStringLiteral(FIXTURE_DIR "/ornek.pcapng"));
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 10000);

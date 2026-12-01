@@ -44,6 +44,7 @@ void Session::clear()
     ring_ = {};
     error_ = DecodeError::None;
     captureError_ = CaptureError::None;
+    captureDiagnostic_.clear();
     activePreview_ = previewedRotation_ = previewFrames_ = 0;
     peakPreviewQueue_ = 0;
     previewGap_ = false;
@@ -231,6 +232,7 @@ void Session::onStopped(quint64 id, const CaptureResult &result)
     activePreview_ = 0;
     ring_ = result.ring;
     captureError_ = result.error;
+    captureDiagnostic_ = result.diagnostic;
     retained_ = ring_.closed;
     unsaved_ = !retained_.isEmpty();
     progress_ = {};
@@ -291,6 +293,8 @@ QString Session::captureStatus() const
     case CaptureError::None: break;
     case CaptureError::MissingTool:
         return tr("Uygulamanın yanında ağ yakalama yardımcısı bulunamadı.");
+    case CaptureError::HelperLaunch:
+        return tr("Yakalama yardımcısı çalıştırılamadı. %1").arg(permissionHelp());
     case CaptureError::BackendUnavailable:
         return tr("Canlı yakalama sürücüsü yüklenemedi. Npcap kurulumunu kontrol edin.");
     case CaptureError::Directory: return tr("Özel geçici klasör açılamadı. Yazma erişimini kontrol edin.");
@@ -326,7 +330,7 @@ QString Session::status() const
         return tr("PCAPNG kaydediliyor…");
     const auto captureText = captureStatus();
     if (!captureText.isEmpty())
-        return captureText;
+        return captureDiagnostic_.isEmpty() ? captureText : captureText + QLatin1Char('\n') + captureDiagnostic_;
     if (state_ == State::Empty)
         return tr("Paketleri incelemek için bir PCAP veya PCAPNG dosyası açın.");
     if (state_ == State::Reading)
