@@ -7,56 +7,97 @@ yerel arayüzde normal kullanıcı oturumundan başlatır.
 
 ## Derleme
 
-C++17 derleyicisi, CMake 3.21 veya üzeri, Ninja ve Qt 6.4 veya üzeri
-gerekir. Testler Qt Test, Qt Network ve Python 3.8 veya üzerini kullanır. Qt’nin Türkçe
-`qtbase_tr` çevirisi dosya seçim penceresindeki düğmeleri yerelleştirir.
+C++17 derleyicisi, CMake 3.21 veya üzeri ve Qt 6.4 veya üzeri gerekir.
+Linux ve macOS komutları Ninja kullanır. Testler Qt Test, Qt Network ve
+Python 3.8 veya üzerini kullanır. Qt’nin Türkçe `qtbase_tr` çevirisi
+dosya seçim penceresindeki düğmeleri yerelleştirir.
 Dosya incelemesi için TShark, canlı yakalama ve PCAPNG kaydı için ayrıca
 dumpcap ve mergecap kurun. Araçların aynı Wireshark kurulumundan gelmesi
 sürüm uyuşmazlığını önler. Uygulama TShark alanlarını ilk okumada denetler.
 
-**macOS.** Xcode Komut Satırı Araçları ve Homebrew olan bir Mac’te eksik
-geliştirme bağımlılıklarını kurmak için `brew install cmake ninja qt python`
-komutunu kullanın. Wireshark’ı `/Applications` altına yerleştirin. AğPusula
-araçları önce `PATH` içinde, ardından
-`/Applications/Wireshark.app/Contents/MacOS` altında arar.
-[Wireshark macOS kurulumu](https://www.wireshark.org/docs/wsug_html_chunked/ChBuildInstallOSXInstall.html)
+### Linux · Debian 13 ve Pardus 25.2
 
-**Pardus 25.2.** Paket adaylarını hedef sistemde kontrol edip
-bağımlılıkları kurun. XFCE ve GNOME için yerinde kabul adımları
-[kabul kaydında](docs/KABUL.md) yer alır.
+Debian 13 (trixie) üzerinde bağımlılıkları APT ile kurun. Pardus 25.2
+üzerinde önce paket adaylarını kontrol edin. XFCE ve GNOME için yerinde
+kabul adımları [kabul kaydında](docs/KABUL.md) yer alır.
 
 ```sh
-apt-cache policy qt6-base-dev cmake ninja-build tshark wireshark-common
 sudo apt update
-sudo apt install build-essential cmake ninja-build python3 qt6-base-dev qt6-translations-l10n tshark wireshark-common libcap2-bin
+apt-cache policy qt6-base-dev cmake ninja-build tshark wireshark-common
+sudo apt install build-essential cmake ninja-build python3 qt6-base-dev \
+  qt6-translations-l10n tshark wireshark-common libcap2-bin
 ```
 
-Depo kökünden derleyin. Qt özel bir konumdaysa yapılandırma komutuna
+Depo kökünden derleyin, sınayın ve örnek kaydı açın. Diğer Linux
+dağıtımlarında eşdeğer paketleri kurduktan sonra aynı komutları kullanın.
+Qt özel bir konumdaysa yapılandırma komutuna
 `-DCMAKE_PREFIX_PATH=/qt/kurulum/yolu` ekleyin.
 
 ```sh
 cmake -S . -B build -G Ninja -DBUILD_TESTING=ON
 cmake --build build
 ctest --test-dir build --output-on-failure
-```
-
-macOS’ta uygulamayı açın veya örneği komut satırından yükleyin.
-
-```sh
-open build/AgPusula.app
-./build/AgPusula.app/Contents/MacOS/AgPusula tests/fixtures/etiketler-30.pcapng
-```
-
-Linux’ta aynı derlemenin çalıştırılabilir dosyası `build/AgPusula` olur.
-
-```sh
 ./build/AgPusula tests/fixtures/etiketler-30.pcapng
 ```
 
-Yerel bir kurulum ağacı oluşturmak için
-`cmake --install build --prefix build/kurulum` komutunu kullanın. macOS
-paketi `build/kurulum/AgPusula.app`, Linux çalıştırılabilir dosyası
-`build/kurulum/bin/AgPusula` konumuna yazılır.
+Yerel kurulum için `cmake --install build --prefix build/kurulum` komutunu
+kullanın. Çalıştırılabilir dosya `build/kurulum/bin/AgPusula` konumuna
+yazılır. Debian 13 derlemesi ve CTest sonuçları GitHub Actions’ta doğrulanır.
+[Linux iş akışı](.github/workflows/linux.yml)
+
+### Windows · MSVC x64
+
+Visual Studio 2022 veya Build Tools üzerinde **C++ ile masaüstü geliştirme**
+iş yükünü, CMake’i ve Qt 6’nın **MSVC 2022 64-bit** bileşenini kurun.
+[Qt Windows gereksinimleri](https://doc.qt.io/qt-6.8/windows.html) ·
+[CMake Visual Studio üreteci](https://cmake.org/cmake/help/latest/generator/Visual%20Studio%2017%202022.html)
+
+Wireshark kurulumunda **TShark** bileşenini seçin. Canlı yakalama için
+Npcap gerekir. Aşağıdaki komutlar varsayılan Wireshark dizinini geçerli
+PowerShell oturumunun `PATH` değişkenine ekler.
+[Wireshark Windows kurulumu](https://www.wireshark.org/docs/wsug_html_chunked/ChBuildInstallWinInstall.html)
+
+**Developer PowerShell for VS 2022** içinde depo köküne geçin ve
+`$qtDir` örneğini kurduğunuz Qt sürümünün diziniyle değiştirin.
+`/utf-8` Türkçe kaynak metinlerin kodlamasını belirler.
+`windeployqt`, Qt DLL’lerini ve Windows platform eklentisini
+`AgPusula.exe` yanına yerleştirir.
+[MSVC UTF-8 seçeneği](https://learn.microsoft.com/en-us/cpp/build/reference/utf-8-set-source-and-executable-character-sets-to-utf-8) ·
+[Qt Windows dağıtımı](https://doc.qt.io/qt-6/windows-deployment.html)
+
+```powershell
+$qtDir = 'C:\Qt\6.8.3\msvc2022_64'
+$env:Path = "$env:ProgramFiles\Wireshark;$env:Path"
+cmake -S . -B build-windows -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qtDir" -DCMAKE_CXX_FLAGS=/utf-8 -DBUILD_TESTING=OFF
+cmake --build build-windows --config Release
+& "$qtDir\bin\windeployqt.exe" .\build-windows\Release\AgPusula.exe
+.\build-windows\Release\AgPusula.exe .\tests\fixtures\etiketler-30.pcapng
+```
+
+Windows doğrulaması bekliyor. Çalıştırılan testler
+[kabul kaydında](docs/KABUL.md) yer alır.
+
+### macOS
+
+Xcode Komut Satırı Araçları ve Homebrew olan bir Mac’te eksik geliştirme
+bağımlılıklarını kurmak için `brew install cmake ninja qt python` komutunu
+kullanın. Wireshark’ı `/Applications` altına yerleştirin. AğPusula araçları
+önce `PATH` içinde, ardından `/Applications/Wireshark.app/Contents/MacOS`
+altında arar. [Wireshark macOS kurulumu](https://www.wireshark.org/docs/wsug_html_chunked/ChBuildInstallOSXInstall.html)
+
+Depo kökünden derleyin ve örnek kaydı açın. Qt özel bir konumdaysa
+yapılandırma komutuna `-DCMAKE_PREFIX_PATH=/qt/kurulum/yolu` ekleyin.
+
+```sh
+cmake -S . -B build -G Ninja -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+./build/AgPusula.app/Contents/MacOS/AgPusula tests/fixtures/etiketler-30.pcapng
+```
+
+Finder açılışı için `open build/AgPusula.app` komutunu kullanın. Yerel
+kurulum için `cmake --install build --prefix build/kurulum` komutu paketi
+`build/kurulum/AgPusula.app` konumuna yazar.
 
 ## Örnekle başlayın
 
