@@ -95,14 +95,13 @@ void FindingsPanel::showFinding(int row)
         frames.append(dns.query);
     } else {
         const auto &tcp = report_.tcp.at(row - report_.dns.size());
-        description_->setText(tr("AğPusula %1 TCP bölümünde yeniden iletim gözledi. "
+        description_->setText(tr("TShark %1 TCP bölümünü yeniden iletim olarak işaretledi. "
                                  "Bu gözlem, yeniden iletimin nedenini belirlemez. %2 kanıt çerçevesi gösteriliyor.")
                                   .arg(tcp.count).arg(tcp.frames.size()));
         frames = tcp.frames;
     }
     for (const auto &frame : frames) {
-        const auto time = frame.time ? timeLabel(*frame.time) : QStringLiteral("—");
-        auto *item = new QListWidgetItem(tr("#%1 · %2").arg(frame.frame).arg(time), evidence_);
+        auto *item = new QListWidgetItem(tr("#%1 · %2").arg(frame.frame).arg(timeLabel(frame.time)), evidence_);
         item->setData(Qt::UserRole, QVariant::fromValue(frame.frame));
     }
     evidence_->setCurrentRow(0);

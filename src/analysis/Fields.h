@@ -1,10 +1,8 @@
 #pragma once
 
 #include "analysis/Packet.h"
-#include "capture/CaptureFile.h"
 
-#include <QList>
-#include <memory>
+#include <QStringList>
 #include <optional>
 
 namespace agp {
@@ -15,27 +13,19 @@ struct DnsMessage {
     QByteArray question;
     quint16 type = 0;
     quint16 queryClass = 0;
+    quint64 responseTo = 0;
 };
 
 struct DecodedFrame {
     Packet packet;
-    QList<DnsMessage> dns;
+    std::optional<DnsMessage> dns;
     std::optional<quint32> tcpStream;
     bool ambiguousDns = false;
     bool retransmission = false;
 };
 
-class Dissector final {
-public:
-    Dissector();
-    ~Dissector();
-
-    DecodedFrame decode(const RawFrame &raw, quint64 number);
-    bool incompleteDns() const;
-
-private:
-    struct State;
-    std::unique_ptr<State> state_;
-};
+QStringList fieldNames();
+QStringList decodeArguments(const QString &path);
+std::optional<DecodedFrame> parseFields(const QByteArray &line);
 
 } // namespace agp

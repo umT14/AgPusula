@@ -1,18 +1,9 @@
 #include "analysis/Rules.h"
 
-#include <QCoreApplication>
 #include <algorithm>
 #include <tuple>
 
 namespace agp {
-namespace {
-
-Evidence evidence(const Packet &packet)
-{
-    return {packet.frame, packet.hasTime ? std::optional(packet.epochNanoseconds) : std::nullopt};
-}
-
-} // namespace
 
 bool Rules::Flow::operator==(const Flow &other) const
 {
@@ -32,22 +23,19 @@ void Rules::consume(const DecodedFrame &frame)
     if (coverage_ == DnsCoverage::Complete) {
         if (frame.ambiguousDns)
             clearDns(DnsCoverage::Ambiguous);
-        else {
-            for (const auto &message : frame.dns) {
-                trackDns(frame, message);
-                if (coverage_ != DnsCoverage::Complete)
-                    break;
-            }
-        }
+        else if (frame.dns)
+            trackDns(frame);
     }
     if (frame.retransmission)
         trackTcp(frame);
 }
 
-void Rules::trackDns(const DecodedFrame &frame, const DnsMessage &dns)
+void Rules::trackDns(const DecodedFrame &frame)
 {
     const auto &packet = frame.packet;
+    const auto &dns = *frame.dns;
     const auto stream = packet.protocols.testFlag(Protocol::Tcp) ? frame.tcpStream : std::nullopt;
+    const quint64 number = packet.frame;
     const Flow flow{dns.response ? packet.destination : packet.source,
                     dns.response ? packet.source : packet.destination,
                     dns.response ? packet.destinationPort : packet.sourcePort,
@@ -55,47 +43,66 @@ void Rules::trackDns(const DecodedFrame &frame, const DnsMessage &dns)
                     dns.transaction, stream};
     const Key key{flow, dns.question, dns.type, dns.queryClass};
     if (dns.response) {
-        pairReply(key);
+        pairReply(key, dns.responseTo);
         return;
     }
     auto existing = pending_.find(key);
     if (existing != pending_.end()) {
-        ++existing->attempts;
+        ++existing->finding.attempts;
+        if (existing->latest != existing->finding.query.frame)
+            byFrame_.remove(existing->latest);
+        existing->latest = number;
     } else {
         if (pending_.size() == PendingLimit) {
             clearDns(DnsCoverage::Limit);
             return;
         }
-        const auto description = QCoreApplication::translate("Packet", "DNS sorgusu · %1")
-            .arg(QString::fromLatin1(dns.question));
-        pending_.insert(key, {evidence(packet), description, 1});
+        pending_.insert(key, {{{number, packet.epochNanoseconds}, packet.description, 1}, number});
     }
+    byFrame_.insert(number, key);
 }
 
-void Rules::pairReply(const Key &key)
+void Rules::pairReply(const Key &key, quint64 responseTo)
 {
-    if (!key.question.isEmpty()) {
-        pending_.remove(key);
+    const auto reference = byFrame_.constFind(responseTo);
+    if (key.question.isEmpty()) {
+        int candidates = 0;
+        for (auto it = pending_.cbegin(); it != pending_.cend(); ++it) {
+            if (it.key().flow == key.flow && ++candidates > 1)
+                break;
+        }
+        if (candidates == 1 && reference != byFrame_.cend() && reference->flow == key.flow)
+            match(*reference);
+        else if (candidates)
+            clearDns(DnsCoverage::Ambiguous);
         return;
     }
-    auto candidate = pending_.end();
-    for (auto it = pending_.begin(); it != pending_.end(); ++it) {
-        if (!(it.key().flow == key.flow))
-            continue;
-        if (candidate != pending_.end()) {
-            clearDns(DnsCoverage::Ambiguous);
-            return;
-        }
-        candidate = it;
+    if (reference != byFrame_.cend() && *reference == key) {
+        match(*reference);
+        return;
     }
-    if (candidate != pending_.end())
-        pending_.erase(candidate);
+    const auto target = pending_.constFind(key);
+    if (target == pending_.cend())
+        return;
+    if (responseTo && responseTo < target->finding.query.frame && reference == byFrame_.cend())
+        clearDns(DnsCoverage::Ambiguous);
+    else
+        match(key);
+}
+
+void Rules::match(const Key &key)
+{
+    const auto pending = pending_.find(key);
+    byFrame_.remove(pending->finding.query.frame);
+    byFrame_.remove(pending->latest);
+    pending_.erase(pending);
 }
 
 void Rules::clearDns(DnsCoverage coverage)
 {
     coverage_ = coverage;
     pending_.clear();
+    byFrame_.clear();
 }
 
 void Rules::trackTcp(const DecodedFrame &frame)
@@ -112,7 +119,7 @@ void Rules::trackTcp(const DecodedFrame &frame)
     }
     ++finding->count;
     if (finding->frames.size() < evidenceLimit)
-        finding->frames.append(evidence(frame.packet));
+        finding->frames.append({frame.packet.frame, frame.packet.epochNanoseconds});
 }
 
 Findings Rules::finish(bool complete)
@@ -122,7 +129,7 @@ Findings Rules::finish(bool complete)
     if (report.dnsCoverage == DnsCoverage::Complete) {
         report.dns.reserve(pending_.size());
         for (const auto &pending : std::as_const(pending_))
-            report.dns.append(pending);
+            report.dns.append(pending.finding);
         std::sort(report.dns.begin(), report.dns.end(), [](const DnsFinding &a, const DnsFinding &b) {
             return a.query.frame < b.query.frame;
         });

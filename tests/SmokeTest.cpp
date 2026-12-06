@@ -1,6 +1,8 @@
 #include "analysis/Packet.h"
+#include "session/Tools.h"
 #include "ui/MainWindow.h"
 
+#include <QProcess>
 #include <QTableView>
 #include <QtTest>
 
@@ -28,15 +30,29 @@ void SmokeTest::sampleMatchesProgram()
     window.openCapture(QStringLiteral(FIXTURE_DIR "/ornek.pcapng"));
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 7, 10000);
 
-    const QList<int> expectedLengths{70, 92, 106, 46, 54, 45, 42};
+    const auto tools = Tools::discover();
+    QVERIFY2(!tools.tshark.isEmpty(), "TShark gerekli.");
+    QProcess tshark;
+    tshark.start(tools.tshark, {QStringLiteral("-n"), QStringLiteral("-r"),
+                 QStringLiteral(FIXTURE_DIR "/ornek.pcapng"), QStringLiteral("-T"),
+                 QStringLiteral("fields"), QStringLiteral("-e"), QStringLiteral("frame.number"),
+                 QStringLiteral("-e"), QStringLiteral("frame.len"), QStringLiteral("-e"),
+                 QStringLiteral("frame.protocols")});
+    QVERIFY(tshark.waitForFinished(10000));
+    QCOMPARE(tshark.exitCode(), 0);
+    const auto rows = tshark.readAllStandardOutput().trimmed().split('\n');
+    const QList<QByteArray> expectedLayers{"dns", "http", "tls", "icmp", "tcp", "udp", "arp"};
     const QList<Protocol> expectedLabels{Protocol::Dns, Protocol::Http, Protocol::Tls,
                                         Protocol::Icmp, Protocol::Tcp, Protocol::Udp, Protocol::Other};
-    auto *session = window.findChild<Session *>();
-    QVERIFY(session);
-    for (int row = 0; row < expectedLabels.size(); ++row) {
-        QCOMPARE(session->model().packet(row).frame, row + 1);
-        QCOMPARE(model->index(row, 4).data().toInt(), expectedLengths.at(row));
+    QCOMPARE(rows.size(), expectedLayers.size());
+    QCOMPARE(model->rowCount(), rows.size());
+    for (int row = 0; row < rows.size(); ++row) {
+        const auto fields = rows.at(row).split('\t');
+        QCOMPARE(fields.size(), 3);
+        QCOMPARE(fields.at(0).toInt(), row + 1);
+        QCOMPARE(model->index(row, 4).data().toInt(), fields.at(1).toInt());
         QCOMPARE(model->index(row, 3).data().toString(), protocolLabel(expectedLabels.at(row)));
+        QVERIFY(fields.at(2).split(':').contains(expectedLayers.at(row)));
     }
 }
 

@@ -30,12 +30,10 @@ struct Packet {
     quint16 destinationPort = 0;
     quint64 rotation = 0;
     quint64 segmentFrame = 0;
-    bool hasTime = true;
 };
 
 QString protocolLabel(Protocol protocol);
 QString timeLabel(qint64 epochNanoseconds);
-QString timeLabel(const Packet &packet);
 QString protocolExplanation(Protocol protocol);
 
 } // namespace agp

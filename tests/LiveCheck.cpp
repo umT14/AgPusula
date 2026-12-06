@@ -1,7 +1,7 @@
-#include "analysis/Dissector.h"
 #include "session/Session.h"
 
 #include <QNetworkDatagram>
+#include <QProcess>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -11,15 +11,6 @@
 #include <algorithm>
 
 using namespace agp;
-
-namespace {
-
-Tools captureTools()
-{
-    return {qEnvironmentVariable("AGPUSULA_TEST_CAPTURE_HELPER", QStringLiteral(CAPTURE_HELPER))};
-}
-
-} // namespace
 
 class LiveCheck : public QObject {
     Q_OBJECT
@@ -35,6 +26,7 @@ void LiveCheck::controlledLoopback()
     if (device.isEmpty())
         QSKIP("Bu kontrol için yetkili geri döngü arayüzünü AGPUSULA_TEST_LOOPBACK ile belirtin.");
 
+    const auto tools = Tools::discover();
     const auto loopback = QHostAddress::LocalHost;
     QUdpSocket dnsServer;
     QUdpSocket dnsClient;
@@ -82,7 +74,7 @@ void LiveCheck::controlledLoopback()
         }
     });
 
-    Session session(captureTools());
+    Session session(tools);
     QList<Interface> interfaces;
     bool listed = false;
     connect(&session, &Session::interfacesReady, this, [&](const QList<Interface> &result, CaptureError) {
@@ -146,27 +138,18 @@ void LiveCheck::controlledLoopback()
     QVERIFY(session.saveCapture(path));
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 10000);
     QVERIFY(!session.unsaved());
-    CaptureFileReader reader;
-    QCOMPARE(reader.open(path), CaptureRead::Ready);
-    Dissector dissector;
-    RawFrame frame;
-    quint64 reopened = 0;
-    int dnsPackets = 0;
-    int httpPackets = 0;
-    auto status = reader.next(frame);
-    for (; status == CaptureRead::Frame; status = reader.next(frame)) {
-        const auto packet = dissector.decode(frame, ++reopened).packet;
-        if (packet.protocols.testFlag(Protocol::Udp) && frame.bytes.endsWith(templateQuery.mid(4))
-            && (packet.sourcePort == dnsServer.localPort() || packet.destinationPort == dnsServer.localPort()))
-            ++dnsPackets;
-        if (packet.protocols.testFlag(Protocol::Http))
-            ++httpPackets;
-    }
-    QCOMPARE(status, CaptureRead::End);
-    QCOMPARE(reopened, count);
-    QVERIFY(dnsPackets >= 2 * dnsReplies);
-    QVERIFY(httpPackets >= 2 * httpReplies);
-    qInfo() << "Yeniden açılan dosyada" << dnsPackets << "DNS yükü ve" << httpPackets << "HTTP çerçevesi";
+    QProcess reference;
+    reference.start(tools.tshark, {QStringLiteral("-n"), QStringLiteral("-r"), path, QStringLiteral("-d"),
+        QStringLiteral("udp.port==%1,dns").arg(dnsServer.localPort()),
+        QStringLiteral("-T"), QStringLiteral("fields"), QStringLiteral("-e"), QStringLiteral("frame.protocols")});
+    QVERIFY(reference.waitForFinished(10000));
+    QCOMPARE(reference.exitCode(), 0);
+    const auto protocolLines = reference.readAllStandardOutput();
+    QCOMPARE(protocolLines.count('\n'), count);
+    QVERIFY(protocolLines.count(":dns") >= 2 * dnsReplies);
+    QVERIFY(protocolLines.count(":http") >= 2 * httpReplies);
+    qInfo() << "Yeniden açılan dosyada" << protocolLines.count(":dns") << "DNS ve"
+            << protocolLines.count(":http") << "HTTP çerçevesi";
     session.openFile(path);
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 10000);
     QCOMPARE(session.error(), DecodeError::None);
@@ -178,7 +161,7 @@ void LiveCheck::deniedLoopback()
     const auto device = qEnvironmentVariable("AGPUSULA_TEST_DENIED_LOOPBACK");
     if (device.isEmpty())
         QSKIP("İzinsiz arayüzü AGPUSULA_TEST_DENIED_LOOPBACK ile belirtin.");
-    Session session(captureTools());
+    Session session(Tools::discover());
     CaptureOptions options;
     options.captureFilter = QStringLiteral("host 127.0.0.1 and udp src port 1 and dst port 1");
     session.startCapture(device, options);
@@ -190,7 +173,6 @@ void LiveCheck::deniedLoopback()
     }
     QCOMPARE(session.captureError(), CaptureError::Permission);
     QVERIFY(session.status().contains(QStringLiteral("yakalama izni yok")));
-    QVERIFY(session.status().contains(QStringLiteral("%1 arayüzü açılamadı.").arg(device)));
     qInfo().noquote() << session.status();
     session.openFile(QStringLiteral(FIXTURE_DIR "/ornek.pcapng"));
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::State::Review, 10000);

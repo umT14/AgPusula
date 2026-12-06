@@ -49,7 +49,7 @@ public:
 signals:
     void changed();
     void findingsChanged(bool available);
-    void interfacesReady(const QList<agp::Interface> &interfaces, agp::CaptureError error, const QString &diagnostic);
+    void interfacesReady(const QList<agp::Interface> &interfaces, agp::CaptureError error);
     void saveFinished(agp::SaveError error);
 
 private:
@@ -80,7 +80,6 @@ private:
     Findings findings_;
     DecodeError error_ = DecodeError::None;
     CaptureError captureError_ = CaptureError::None;
-    QString captureDiagnostic_;
     bool receivedRows_ = false;
     bool unsaved_ = false;
     QList<Segment> retained_;

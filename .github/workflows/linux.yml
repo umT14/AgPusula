@@ -19,7 +19,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates git build-essential cmake ninja-build python3 \
-            qt6-base-dev qt6-translations-l10n libpcap-dev libcap2-bin util-linux
+            qt6-base-dev qt6-translations-l10n tshark wireshark-common
       - uses: actions/checkout@v4
       - name: Ortamı kaydet
         run: |
@@ -29,7 +29,7 @@ jobs:
             uname -m
             g++ --version | head -1
             cmake --version | head -1
-            dpkg-query -W qt6-base-dev libpcap-dev libpcap0.8t64
+            dpkg-query -W qt6-base-dev tshark wireshark-common
           } > "$versions"
           cat "$versions"
           {
@@ -42,31 +42,3 @@ jobs:
           cmake -S . -B build -G Ninja -DBUILD_TESTING=ON
           cmake --build build --parallel 2
           ctest --test-dir build --output-on-failure
-      - name: Normal hesapla canlı yakalama iznini doğrula
-        run: |
-          groupadd --system agpusula
-          useradd --system --no-create-home --gid agpusula agpusula-test
-          cmake --install build --prefix /opt/agpusula-test
-          helper=/opt/agpusula-test/bin/agpusula-capture
-          chown root:agpusula "$helper"
-          chmod 0750 "$helper"
-
-          normal_hesap() {
-            setpriv --reuid agpusula-test --regid agpusula --init-groups \
-              --bounding-set=-net_admin "$@"
-          }
-
-          normal_hesap env AGPUSULA_TEST_CAPTURE_HELPER="$helper" \
-            AGPUSULA_TEST_DENIED_LOOPBACK=lo build/agpusula_livecheck deniedLoopback
-
-          setcap cap_net_raw,cap_net_admin=ep "$helper"
-          if normal_hesap "$helper" --check-interface lo; then
-            printf '%s\n' 'İzin kümesi dışında kalan CAP_NET_ADMIN ile yardımcı başlatıldı.' >&2
-            exit 1
-          fi
-
-          setcap cap_net_raw=ep "$helper"
-          getcap "$helper"
-          normal_hesap "$helper" --check-interface lo
-          normal_hesap env AGPUSULA_TEST_CAPTURE_HELPER="$helper" \
-            AGPUSULA_TEST_LOOPBACK=lo build/agpusula_livecheck controlledLoopback

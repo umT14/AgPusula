@@ -304,7 +304,7 @@ void MainWindow::showSelectedPacket()
     }
     const auto &packet = session_->model().packet(index.row());
     auto text = tr("Çerçeve %1 · %2\n%3\n\n%4\n%5\n\n%6 → %7\n%8 bayt")
-        .arg(packet.frame).arg(protocolLabel(packet.primary), timeLabel(packet),
+        .arg(packet.frame).arg(protocolLabel(packet.primary), timeLabel(packet.epochNanoseconds),
                               packet.description, protocolExplanation(packet.primary), packet.source, packet.destination)
         .arg(packet.length);
     if (packet.sourcePort || packet.destinationPort)

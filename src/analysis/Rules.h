@@ -1,6 +1,6 @@
 #pragma once
 
-#include "analysis/Dissector.h"
+#include "analysis/Fields.h"
 
 #include <QHash>
 #include <QList>
@@ -10,7 +10,7 @@ namespace agp {
 
 struct Evidence {
     quint64 frame;
-    std::optional<qint64> time;
+    qint64 time;
 };
 
 struct DnsFinding {
@@ -68,12 +68,19 @@ private:
         }
     };
 
-    void trackDns(const DecodedFrame &frame, const DnsMessage &message);
+    struct Pending {
+        DnsFinding finding;
+        quint64 latest;
+    };
+
+    void trackDns(const DecodedFrame &frame);
     void clearDns(DnsCoverage coverage);
-    void pairReply(const Key &key);
+    void pairReply(const Key &key, quint64 responseTo);
+    void match(const Key &key);
     void trackTcp(const DecodedFrame &frame);
 
-    QHash<Key, DnsFinding> pending_;
+    QHash<Key, Pending> pending_;
+    QHash<quint64, Key> byFrame_;
     QMap<quint32, TcpFinding> tcp_;
     TcpFinding otherTcp_;
     DnsCoverage coverage_ = DnsCoverage::Complete;
