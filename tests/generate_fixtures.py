@@ -41,6 +41,14 @@ def ip_packet(protocol, payload, reply=False, identification=1):
     return ethernet(header + payload, 0x0800, reply)
 
 
+def ipv6_no_payload():
+    source = ipaddress.IPv6Address("2001:db8::1").packed
+    destination = ipaddress.IPv6Address("2001:db8::2").packed
+    next_header = 59  # Sonraki başlık yok.
+    header = struct.pack("!IHBB16s16s", 6 << 28, 0, next_header, 64, source, destination)
+    return ethernet(header, 0x86DD)
+
+
 def udp(source, destination, payload, reply=False, identification=1):
     header = struct.pack("!HHHH", source, destination, len(payload) + 8, 0)
     return ip_packet(17, header + payload, reply, identification)
@@ -167,6 +175,8 @@ def write_standard_fixtures():
     example = [packet for _, packet in sample_frames()]
     write_pcapng(DIRECTORY / "ornek.pcapng", example)
     write_pcap(DIRECTORY / "ornek.pcap", example)
+    write_pcapng(DIRECTORY / "ayrinti.pcapng",
+                 [tcp(50004, 4242, 100, 0x02), ipv6_no_payload(), arp()], step_us=125_000)
     (DIRECTORY / "kesik.pcapng").write_bytes((DIRECTORY / "ornek.pcapng").read_bytes()[:-3])
     sequence = [packet for index in range(286) for _, packet in sample_frames(index * 5)]
     write_pcapng(DIRECTORY / "ornek-1500.pcapng", sequence[:1500], step_us=1000)

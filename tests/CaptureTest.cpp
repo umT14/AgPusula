@@ -79,6 +79,7 @@ void CaptureTest::realRingAndSave()
     QVERIFY(session.progress().time.valid);
     const auto count = session.progress().frames;
     QVERIFY(count > 0 && count < 1500);
+    QCOMPARE(session.firstPacketTime().value_or(-1), session.model().packet(0).epochNanoseconds);
     qInfo() << "Küçük halka" << ring.latestRotation << "bölüm, diskte" << count << "çerçeve;"
             << ring.peakFiles << "dosya," << ring.peakSegmentBytes << "bayt/dosya,"
             << ring.peakBytes << "toplam bayt";
@@ -169,6 +170,7 @@ void CaptureTest::timedPreviewAndStop()
     const auto previewMs = elapsed.elapsed();
     QVERIFY(session.model().packet(0).rotation > 0);
     QVERIFY(session.model().packet(0).segmentFrame > 0);
+    QCOMPARE(session.firstPacketTime().value_or(-1), session.model().packet(0).epochNanoseconds);
     QTRY_COMPARE_WITH_TIMEOUT(session.ring().captured.value_or(0), 7, 5000);
     const auto pid = session.ring().processId;
     QVERIFY(pid > 0);

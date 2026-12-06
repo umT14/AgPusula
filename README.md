@@ -132,10 +132,10 @@ Tablo en çok 2.000 satır gösterir. Alt satırda eşleşme sayısı, açık ç
 aralığı ve toplam bulunur. **Önceki aralık** ve **Sonraki aralık** durdurulan
 veya dosyadan açılan kayıtlarda çalışır. Bir bulgunun kanıtı daha eski bir
 aralığı yükleyebilir. Kanıtı gizleyen filtreler gerektiğinde temizlenir.
-Bir satırı seçince **Ayrıntı** bölümünde çerçeve numarası, yerel saat,
-uçlar, bağlantı noktaları ve kısa bir Türkçe açıklama görünür.
-**Sözlük**, DNS, HTTP, TLS, ICMP, TCP ve UDP’yi açıklar. Tabloda
-ICMPv6 **ICMP** etiketiyle, kalan protokoller **Diğer** etiketiyle gösterilir.
+Bir satırı seçince **Ayrıntı** sekmesinde çerçeve özeti, yerel yakalama
+zamanı, ilk pakete göre süre, IP sürümü, kaynak ve hedef adresleri, varsa
+bağlantı noktaları ve paket boyutu görünür. Tabloda ICMPv6 **ICMP**
+etiketiyle, kalan protokoller **Diğer** etiketiyle gösterilir.
 
 ## Canlı yakalama
 

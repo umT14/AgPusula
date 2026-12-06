@@ -230,6 +230,8 @@ std::optional<DecodedFrame> parseFields(const QByteArray &line)
     packet.source = endpoint(fields, IpSource, Ipv6Source, MacSource);
     packet.destination = endpoint(fields, IpDestination, Ipv6Destination, MacDestination);
     const auto layers = fields.at(Layers).split(':');
+    packet.hasIpv4 = layers.contains("ip");
+    packet.hasIpv6 = layers.contains("ipv6");
     if (layers.contains("dns") || layers.contains("mdns") || layers.contains("llmnr"))
         packet.protocols |= Protocol::Dns;
     if (layers.contains("http") || layers.contains("http2") || layers.contains("http3"))

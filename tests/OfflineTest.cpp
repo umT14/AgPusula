@@ -4,10 +4,12 @@
 
 #include <QComboBox>
 #include <QFile>
+#include <QLabel>
 #include <QLineEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QTableView>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -18,6 +20,7 @@ class OfflineTest : public QObject {
 
 private slots:
     void openFilterAndExport();
+    void selectedPacketDetails();
     void boundedWindowAndPcap();
     void damagedInvalidAndCancelled();
     void csvEscapingAndFailure();
@@ -76,13 +79,51 @@ void OfflineTest::openFilterAndExport()
     }
 }
 
+void OfflineTest::selectedPacketDetails()
+{
+    MainWindow window;
+    auto *session = window.findChild<Session *>();
+    auto *table = window.findChild<QTableView *>(QStringLiteral("packetTable"));
+    auto *details = window.findChild<QLabel *>(QStringLiteral("packetDetails"));
+    auto *inspection = window.findChild<QTabWidget *>(QStringLiteral("packetInspection"));
+    QVERIFY(session && table && details && inspection);
+    QCOMPARE(inspection->count(), 2);
+    QCOMPARE(inspection->tabText(0), QStringLiteral("Ayrıntı"));
+    QCOMPARE(inspection->tabText(1), QStringLiteral("Bulgular"));
+
+    window.openCapture(QStringLiteral(FIXTURE_DIR "/ayrinti.pcapng"));
+    QTRY_COMPARE_WITH_TIMEOUT(session->state(), Session::State::Review, 10000);
+    QCOMPARE(session->error(), DecodeError::None);
+    QCOMPARE(table->model()->rowCount(), 3);
+
+    table->selectRow(0);
+    QVERIFY(details->text().startsWith(QStringLiteral("Çerçeve 1 · TCP\nTCP bağlantı bölümü")));
+    QVERIFY(details->text().contains(QStringLiteral("İlk pakete göre · 0,000 sn")));
+    QVERIFY(details->text().contains(QStringLiteral("IP sürümü · IPv4")));
+    QVERIFY(details->text().contains(QStringLiteral("Bağlantı noktaları · 50004 → 4242")));
+    QVERIFY(details->text().endsWith(QStringLiteral("Paket boyutu · 54 bayt")));
+
+    table->selectRow(1);
+    const auto time = timeLabel(session->model().packet(1).epochNanoseconds);
+    QVERIFY(details->text().contains(QStringLiteral("Yakalama zamanı (yerel) · %1").arg(time)));
+    QVERIFY(details->text().contains(QStringLiteral("İlk pakete göre · 0,125 sn")));
+    QVERIFY(details->text().contains(QStringLiteral("IP sürümü · IPv6")));
+    QVERIFY(details->text().contains(QStringLiteral("Kaynak · 2001:db8::1\nHedef · 2001:db8::2")));
+
+    table->selectRow(2);
+    QVERIFY(details->text().contains(QStringLiteral("IP sürümü · IP başlığı yok")));
+    QVERIFY(!details->text().contains(QStringLiteral("Bağlantı noktaları")));
+}
+
 void OfflineTest::boundedWindowAndPcap()
 {
     MainWindow window;
     auto *session = window.findChild<Session *>();
+    auto *table = window.findChild<QTableView *>(QStringLiteral("packetTable"));
+    auto *details = window.findChild<QLabel *>(QStringLiteral("packetDetails"));
     auto *previous = window.findChild<QPushButton *>(QStringLiteral("previousWindow"));
     auto *next = window.findChild<QPushButton *>(QStringLiteral("nextWindow"));
-    QVERIFY(session && previous && next);
+    QVERIFY(session && table && details && previous && next);
     QAbstractItemModelTester tester(&session->model(), QAbstractItemModelTester::FailureReportingMode::QtTest);
     window.openCapture(QStringLiteral(FIXTURE_DIR "/pencere-2001.pcapng"));
     QTRY_COMPARE_WITH_TIMEOUT(session->state(), Session::State::Review, 10000);
@@ -102,6 +143,8 @@ void OfflineTest::boundedWindowAndPcap()
     QTRY_COMPARE_WITH_TIMEOUT(session->state(), Session::State::Review, 10000);
     QCOMPARE(session->model().packet(0).frame, 2);
     QCOMPARE(session->model().packet(1999).frame, 2001);
+    table->selectRow(0);
+    QVERIFY(details->text().contains(QStringLiteral("İlk pakete göre · 0,001 sn")));
 
     window.openCapture(QStringLiteral(FIXTURE_DIR "/ornek.pcap"));
     QTRY_COMPARE_WITH_TIMEOUT(session->state(), Session::State::Review, 10000);

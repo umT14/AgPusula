@@ -40,7 +40,7 @@ QString protocolExplanation(Protocol protocol)
     case Protocol::Icmp:
         return QCoreApplication::translate("Packet", "ICMP, IP ağıyla ilgili hata ve tanılama mesajları taşır.");
     case Protocol::Tcp:
-        return QCoreApplication::translate("Packet", "TCP, iki uç arasında sıralı bir veri akışı sağlar.");
+        return {};
     case Protocol::Udp:
         return QCoreApplication::translate("Packet", "UDP, bağımsız veri iletileri taşır. Teslimatı uygulama takip edebilir.");
     case Protocol::Other:

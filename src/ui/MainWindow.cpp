@@ -14,13 +14,15 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QStringList>
 #include <QTableView>
 #include <QTabWidget>
-#include <QTextBrowser>
 #include <QTimer>
 #include <QToolBar>
 #include <QVBoxLayout>
@@ -96,37 +98,29 @@ MainWindow::MainWindow(Tools tools, QWidget *parent)
 
     auto *detailPage = new QWidget;
     auto *inspectionLayout = new QVBoxLayout(detailPage);
-    auto *detailTitle = new QLabel(tr("Çerçeve ayrıntıları"), detailPage);
-    auto titleFont = detailTitle->font();
-    titleFont.setBold(true);
-    detailTitle->setFont(titleFont);
-    inspectionLayout->addWidget(detailTitle);
     details_->setObjectName(QStringLiteral("packetDetails"));
     details_->setWordWrap(true);
     details_->setTextFormat(Qt::PlainText);
     details_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     inspectionLayout->addWidget(details_);
     inspectionLayout->addStretch();
-    inspection_->addTab(detailPage, tr("Ayrıntı"));
+    auto *detailScroll = new QScrollArea;
+    detailScroll->setFrameShape(QFrame::NoFrame);
+    detailScroll->setWidgetResizable(true);
+    detailScroll->setWidget(detailPage);
+    inspection_->setObjectName(QStringLiteral("packetInspection"));
+    inspection_->addTab(detailScroll, tr("Ayrıntı"));
     inspection_->addTab(findings_, tr("Bulgular"));
-    auto *glossary = new QTextBrowser;
-    glossary->setOpenLinks(false);
-    QString entries = QStringLiteral("<dl>");
-    for (const auto type : {Protocol::Dns, Protocol::Http, Protocol::Tls,
-                            Protocol::Icmp, Protocol::Tcp, Protocol::Udp}) {
-        entries += QStringLiteral("<dt><b>%1</b></dt><dd>%2</dd>")
-            .arg(protocolLabel(type), protocolExplanation(type));
-    }
-    glossary->setHtml(entries + QStringLiteral("</dl>"));
-    inspection_->addTab(glossary, tr("Sözlük"));
     auto *split = new QSplitter;
     split->addWidget(table_);
     split->addWidget(inspection_);
     split->setCollapsible(0, false);
-    split->setSizes({900, 270});
+    split->setSizes({850, 320});
     split->setStretchFactor(0, 1);
 
     source_->setTextFormat(Qt::PlainText);
+    auto titleFont = source_->font();
+    titleFont.setBold(true);
     source_->setFont(titleFont);
     retention_->setWordWrap(true);
     retention_->setTextFormat(Qt::PlainText);
@@ -303,16 +297,30 @@ void MainWindow::showSelectedPacket()
         return;
     }
     const auto &packet = session_->model().packet(index.row());
-    auto text = tr("Çerçeve %1 · %2\n%3\n\n%4\n%5\n\n%6 → %7\n%8 bayt")
-        .arg(packet.frame).arg(protocolLabel(packet.primary), timeLabel(packet.epochNanoseconds),
-                              packet.description, protocolExplanation(packet.primary), packet.source, packet.destination)
-        .arg(packet.length);
+    auto text = tr("Çerçeve %1 · %2\n%3\n\nYakalama zamanı (yerel) · %4")
+        .arg(packet.frame).arg(protocolLabel(packet.primary), packet.description, timeLabel(packet.epochNanoseconds));
+    if (const auto first = session_->firstPacketTime()) {
+        const double elapsedSeconds = (static_cast<long double>(packet.epochNanoseconds) - *first) / 1'000'000'000;
+        const QLocale locale(QLocale::Turkish, QLocale::Turkey);
+        text += tr("\nİlk pakete göre · %1 sn").arg(locale.toString(elapsedSeconds, 'f', 3));
+    }
+    QStringList ipVersions;
+    if (packet.hasIpv4)
+        ipVersions.append(QStringLiteral("IPv4"));
+    if (packet.hasIpv6)
+        ipVersions.append(QStringLiteral("IPv6"));
+    const auto ipVersion = ipVersions.isEmpty() ? tr("IP başlığı yok") : ipVersions.join(QStringLiteral(" / "));
+    text += tr("\nIP sürümü · %1\n\nKaynak · %2\nHedef · %3").arg(ipVersion, packet.source, packet.destination);
     if (packet.sourcePort || packet.destinationPort)
-        text += tr("\nBağlantı noktaları %1 → %2").arg(packet.sourcePort).arg(packet.destinationPort);
+        text += tr("\nBağlantı noktaları · %1 → %2").arg(packet.sourcePort).arg(packet.destinationPort);
+    text += tr("\nPaket boyutu · %1 bayt").arg(packet.length);
     if (packet.capturedLength < packet.length)
-        text += tr("\nYakalanan bölüm %1 bayt.").arg(packet.capturedLength);
+        text += tr("\nYakalanan bölüm · %1 bayt").arg(packet.capturedLength);
     if (packet.rotation)
         text += tr("\nÖnizleme bölümü %1 · Çerçeve %2").arg(packet.rotation).arg(packet.segmentFrame);
+    const auto explanation = protocolExplanation(packet.primary);
+    if (!explanation.isEmpty())
+        text += QStringLiteral("\n\n") + explanation;
     details_->setText(text);
 }
 

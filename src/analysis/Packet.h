@@ -28,6 +28,8 @@ struct Packet {
     QString description;
     quint16 sourcePort = 0;
     quint16 destinationPort = 0;
+    bool hasIpv4 = false;
+    bool hasIpv6 = false;
     quint64 rotation = 0;
     quint64 segmentFrame = 0;
 };

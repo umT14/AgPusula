@@ -40,6 +40,7 @@ void Session::clear()
     path_.clear();
     interface_.clear();
     progress_ = {};
+    firstPacketTime_.reset();
     findings_ = {};
     retained_.clear();
     ring_ = {};
@@ -115,6 +116,8 @@ void Session::onBatch(quint64 id, QList<Packet> packets, const DecodeProgress &p
         if (kind_ != ReadKind::Window)
             progress_ = progress;
     }
+    if (!firstPacketTime_ && !packets.isEmpty())
+        firstPacketTime_ = packets.constFirst().epochNanoseconds;
     model_.append(std::move(packets));
     emit changed();
 }
@@ -235,6 +238,7 @@ void Session::onStopped(quint64 id, const CaptureResult &result)
     retained_ = ring_.closed;
     unsaved_ = !retained_.isEmpty();
     progress_ = {};
+    firstPacketTime_.reset();
     model_.clear();
     if (retained_.isEmpty()) {
         state_ = State::Review;

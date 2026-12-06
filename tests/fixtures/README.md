@@ -1,7 +1,7 @@
 # Sentetik test kayıtları
 
 `python3 tests/generate_fixtures.py` dosyaları standart Python kütüphanesiyle
-üretir. Ethernet adresleri yerel, IPv4 adresleri dokümantasyon için ayrılmış
+üretir. Ethernet adresleri yerel, IP adresleri dokümantasyon için ayrılmış
 aralıklardandır. Paketler bir ağdan alınmadı.
 
 ## ornek.pcapng
@@ -23,6 +23,10 @@ Etiketler paket yapısına göre belirlenmiştir.
 dosyasının son üç baytı kaldırılmıştır. `ornek-1500.pcapng` ve
 `pencere-2001.pcapng`, yedi çerçevelik diziyi farklı bağlantı noktaları ve
 1 ms zaman aralığıyla sırasıyla 1500 ve 2001 çerçeveye tamamlar.
+
+`ayrinti.pcapng`, 125 ms aralıklarla bir IPv4 TCP SYN, bir IPv6 çerçevesi
+ve bir ARP isteği içerir. `offline` sınaması bu kayıtta yerel yakalama
+zamanını, ilk çerçeveye göre süreyi ve IP sürümü gösterimini denetler.
 
 ## Bulgular ve etiketler
 

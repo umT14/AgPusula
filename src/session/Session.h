@@ -8,6 +8,7 @@
 
 #include <QElapsedTimer>
 #include <QTemporaryDir>
+#include <optional>
 
 namespace agp {
 
@@ -24,6 +25,7 @@ public:
     const QString &path() const { return path_; }
     const QString &interface() const { return interface_; }
     const DecodeProgress &progress() const { return progress_; }
+    std::optional<qint64> firstPacketTime() const { return firstPacketTime_; }
     const Findings &findings() const { return findings_; }
     DecodeError error() const { return error_; }
     CaptureError captureError() const { return captureError_; }
@@ -77,6 +79,7 @@ private:
     State state_ = State::Empty;
     ReadKind kind_ = ReadKind::File;
     DecodeProgress progress_;
+    std::optional<qint64> firstPacketTime_;
     Findings findings_;
     DecodeError error_ = DecodeError::None;
     CaptureError captureError_ = CaptureError::None;
