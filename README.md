@@ -7,6 +7,16 @@ yerel arayüzde normal kullanıcı oturumundan başlatır.
 
 ## Derleme
 
+Teslim ZIP’ini açtıysanız derleme komutlarından önce terminalde ZIP’ten
+çıkan ana dizine gidip kaynak kod klasörüne geçin.
+
+```sh
+cd source_code
+```
+
+GitHub deposunu klonladıysanız derleme komutlarını doğrudan depo kökünde
+çalıştırın.
+
 C++17 derleyicisi, CMake 3.21 veya üzeri ve Qt 6.4 veya üzeri gerekir.
 Linux ve macOS komutları Ninja kullanır. Testler Qt Test, Qt Network ve
 Python 3.8 veya üzerini kullanır. Qt’nin Türkçe `qtbase_tr` çevirisi
@@ -28,8 +38,9 @@ sudo apt install build-essential cmake ninja-build python3 qt6-base-dev \
   qt6-translations-l10n tshark wireshark-common libcap2-bin
 ```
 
-Depo kökünden derleyin, sınayın ve örnek kaydı açın. Diğer Linux
-dağıtımlarında eşdeğer paketleri kurduktan sonra aynı komutları kullanın.
+Kaynak kodun bulunduğu dizinden derleyin, sınayın ve örnek kaydı açın.
+Diğer Linux dağıtımlarında eşdeğer paketleri kurduktan sonra aynı komutları
+kullanın.
 Qt özel bir konumdaysa yapılandırma komutuna
 `-DCMAKE_PREFIX_PATH=/qt/kurulum/yolu` ekleyin.
 
@@ -57,8 +68,8 @@ Npcap gerekir. Aşağıdaki komutlar varsayılan Wireshark dizinini geçerli
 PowerShell oturumunun `PATH` değişkenine ekler.
 [Wireshark Windows kurulumu](https://www.wireshark.org/docs/wsug_html_chunked/ChBuildInstallWinInstall.html)
 
-**Developer PowerShell for VS 2022** içinde depo köküne geçin ve
-`$qtDir` örneğini kurduğunuz Qt sürümünün diziniyle değiştirin.
+**Developer PowerShell for VS 2022** içinde kaynak kodun bulunduğu dizine
+geçin ve `$qtDir` örneğini kurduğunuz Qt sürümünün diziniyle değiştirin.
 `/utf-8` Türkçe kaynak metinlerin kodlamasını belirler.
 `windeployqt`, Qt DLL’lerini ve Windows platform eklentisini
 `AgPusula.exe` yanına yerleştirir.
@@ -85,8 +96,8 @@ kullanın. Wireshark’ı `/Applications` altına yerleştirin. AğPusula araçl
 önce `PATH` içinde, ardından `/Applications/Wireshark.app/Contents/MacOS`
 altında arar. [Wireshark macOS kurulumu](https://www.wireshark.org/docs/wsug_html_chunked/ChBuildInstallOSXInstall.html)
 
-Depo kökünden derleyin ve örnek kaydı açın. Qt özel bir konumdaysa
-yapılandırma komutuna `-DCMAKE_PREFIX_PATH=/qt/kurulum/yolu` ekleyin.
+Kaynak kodun bulunduğu dizinden derleyin ve örnek kaydı açın. Qt özel bir
+konumdaysa yapılandırma komutuna `-DCMAKE_PREFIX_PATH=/qt/kurulum/yolu` ekleyin.
 
 ```sh
 cmake -S . -B build -G Ninja -DBUILD_TESTING=ON
@@ -159,8 +170,8 @@ bölümler disk yazma hatasından sonra da incelenebilir.
 
 ## Doğrulama ve kayıtlar
 
-- [T1–T9 kabul kaydı](docs/KABUL.md) koşulan testleri, ölçümleri ve Pardus
-  ile katılımcı oturumlarında yapılacak kontrolleri içerir.
+- [T1–T9 kabul kaydı](docs/KABUL.md) koşulan testleri, ölçümleri, Pardus
+  masaüstü doğrulamasını ve katılımcı oturumunun sonucunu içerir.
 - [Sentetik kayıtlar](tests/fixtures/README.md) kayıtların üretim adımlarını
   ve beklenen çerçeve numaralarını içerir.
 - [Bağımlılıklar ve lisans notları](docs/BAGIMLILIKLAR.md) kullanılan

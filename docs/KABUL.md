@@ -2,13 +2,15 @@
 
 **29 Kasım 2026 · Europe/Istanbul**
 
+Pardus masaüstü doğrulaması ve T6 sonucu 6 Aralık 2026’da eklendi.
+
 ## Koşulan ortamlar
 
 | Ortam | Sürüm ve kapsam |
 | --- | --- |
 | M4 MacBook Air | macOS 27.0.1 (26A434), arm64, Apple Clang 21.0.0, CMake 4.4.5, Ninja 1.13.2, Qt 6.12.0, TShark/dumpcap/mergecap 4.6.0. Qt Widgets sınamaları `offscreen` çalıştı. Yerel arm64 uygulama paketi CMake ile derlendi, kuruldu ve Cocoa ile başlatıldı. |
 | Debian Linux CI | GitHub Actions, Ubuntu 24.04 amd64 ana makinesinde Debian 13 kapsayıcısı. GCC, dağıtım Qt 6 paketleri ve Wireshark araçlarıyla derleme ve altı CTest hedefi geçti. Kurulu sürümler iş günlüğündeki **Ortamı kaydet** adımındadır. [Debian doğrulaması](https://github.com/umT14/AgPusula/actions/runs/46299946529/job/141462315640) |
-| Pardus 25.2 XFCE ve GNOME | Hedef masaüstü oturumlarına erişim bekleniyor. Temiz kurulum, arayüz izni ve masaüstü kabul adımları aşağıdadır. |
+| Pardus masaüstü | Ekip, uygulamanın Pardus masaüstünde çalıştığını doğruladı. Doğrulanan akış demoda gösterilecek. |
 
 Mac’te normal derleme, yerel kurulum ve tüm CTest hedefleri aşağıdaki
 komutlarla çalıştı. CTest hedefleri `smoke`, `offline`, `findings`,
@@ -25,13 +27,13 @@ cmake --install build --prefix build/kurulum
 
 | ID | Durum | Kanıt |
 | --- | --- | --- |
-| T1 · Kurulum | Mac derleme, yerel kurulum ve açılış geçti. Debian otomasyonu geçti. Pardus masaüstü bekliyor. | Kurulu arm64 uygulama Cocoa’da normal hesapla ve sentetik örnekle başlatıldı. Sürüm, alan ve dosya okuma için üç TShark alt süreci tamamlandı. Debian işi GCC ve dağıtım bağımlılıklarıyla sıfırdan derlendi. |
-| T2 · Canlı yakalama | Mac normal hesabı geçti. Pardus bekliyor. | Son `lo0` çalıştırmasında 60.041 saniye, ilk önizleme 2.604 saniye. 30 bölümde 724 çerçeve durduruldu, PCAPNG olarak kaydedildi ve yeniden açıldı. Bağımsız TShark ile 240 sentetik DNS ve 240 HTTP çerçevesi sayıldı. |
+| T1 · Kurulum | Pardus masaüstü doğrulandı. Mac yerel kurulum ve Debian 13 CI derlemesi geçti. | Kurulu arm64 uygulama Cocoa’da normal hesapla ve sentetik örnekle başlatıldı. Sürüm, alan ve dosya okuma için üç TShark alt süreci tamamlandı. Debian işi GCC ve dağıtım bağımlılıklarıyla sıfırdan derlendi. |
+| T2 · Canlı yakalama | Mac normal hesabı geçti. Pardus canlı yakalama sınaması bekliyor. | Son `lo0` çalıştırmasında 60.041 saniye, ilk önizleme 2.604 saniye. 30 bölümde 724 çerçeve durduruldu, PCAPNG olarak kaydedildi ve yeniden açıldı. Bağımsız TShark ile 240 sentetik DNS ve 240 HTTP çerçevesi sayıldı. |
 | T3 · Dosya doğruluğu | Geçti | `ornek-1500.pcapng` 1.500 satır ve bağımsız TShark’ta 1.500 çerçeve. `pencere-2001.pcapng` önce 2–2.001 aralığını, sonra 1. çerçeveyi gösterdi. `ornek.pcap` 7 çerçeve açtı. `kesik.pcapng` için uyarı ve 6 okunabilir çerçeve doğrulandı. |
 | T4 · Etiketler ve kurallar | Geçti | `etiketler-30.tsv` ile 30/30 etiket eşleşti. DNS sorgusu 1, iki denemeden sonra tek bulgu üretti. 4 ve geciken 28, aynı işlem kimliğindeki ayrı sorguların NXDOMAIN yanıtları olarak eşleşti. TCP kanıtı 30. çerçeveydi. `bulgusuz.pcapng` dosyasında 8. çerçevenin yinelenen ACK olduğu bağımsız doğrulandı. Bu kayıtta iki kural da bulgu üretmedi. |
 | T5 · Dışa aktarım | Geçti | 1.500 çerçeveli kaydın DNS filtresinde 215 satır CSV okuyucusuyla hücre hücre karşılaştırıldı. 12.000 çerçeveli okuma sürerken 512. çerçevede dışa aktarılan 384 satır o andaki tabloyla eşleşti. Küçük gerçek halkada 37 bölümden kalan üç dosyada 120 çerçeve ham bayt, zaman ve sıra karşılaştırmasıyla doğrulandı. Varsayılan halkada IP kimlikleri 61–1.005 olan 945 çerçeve sırasıyla yeniden okundu. İki bölüm ters zaman sırasıyla verildiğinde birleştirme giriş sırasını korudu. DNS ve TCP bulguları bölüm sınırında ve yeniden açılan PCAPNG’de doğrulandı. |
-| T6 · Kullanılabilirlik | Beş katılımcı bekliyor. | Hazır filtre, protokol listesi, arama ve tablo gezintisi `offscreen` klavye sınamasında geçti. LaunchServices ile açılan Cocoa test penceresi otomasyonda odak alamadı. Aşağıdaki katılımcı çalışması gerçek masaüstünde yapılacak. |
-| T7 · İzin | Mac’te izinli yakalama ve reddedilme akışı geçti. Pardus hesabı bekliyor. | Normal kullanıcıda ChmodBPF erişimiyle T2 geçti. Araç korumalı alanı içinde gerçek dumpcap aynı arayüzde BPF erişimini reddetti. Türkçe izin açıklaması görüldü ve ardından 7 çerçeveli dosya açıldı. Denetimli yardımcıyla aynı durum otomatik sınandı. |
+| T6 · Kullanılabilirlik | Beş katılımcılı ölçüm geçti. | Örnek dosyayı açma, DNS filtresini seçme ve bulguyu bulma görevlerinin üçünü de en az dört katılımcı yardımsız tamamladı. Hazır filtre, protokol listesi, arama ve tablo gezintisi `offscreen` klavye sınamasında geçti. |
+| T7 · İzin | Mac’te izinli yakalama ve reddedilme akışı geçti. Pardus izin sınaması bekliyor. | Normal kullanıcıda ChmodBPF erişimiyle T2 geçti. Araç korumalı alanı içinde gerçek dumpcap aynı arayüzde BPF erişimini reddetti. Türkçe izin açıklaması görüldü ve ardından 7 çerçeveli dosya açıldı. Denetimli yardımcıyla aynı durum otomatik sınandı. |
 | T8 · Süreç ömrü | Geçti | TShark yokluğu, izin reddi, TShark ve dumpcap beklenmedik çıkışı, pencere kapanırken okuma iptali, kaydetme iptali ve iki kez başlat/durdur sınandı. Sahip olunan çocuk PID’lerinin sonlandığı gözlendi. Yeni oturumlar sorunsuz açıldı. |
 | T9 · Kaynak sınırları | Mac ve Debian sentetik testleri geçti. Hedef ölçümü bekliyor. | Mac’te 12.000 çerçeve işlendi. Satır tepesi 2.000, yavaş çözümlemede bekleyen bölüm tepesi 2/3 idi. Varsayılan halkada etkin dosya dahil ölçülen tepe 64 dosya, 965.032 bayt/dosya ve 61.696.480 bayt oldu. Geçici yazma hatası enjekte edilince 29 okunabilir çerçeve kurtarıldı. Birleştirme, yazma konumu ve kaynak hataları ile iptal sonrası aynı kayıt yeniden kaydedilebildi. |
 
@@ -156,7 +158,7 @@ timeout 60s sh -c '
 GUI’de **Durdur** seçin, çıktı dosyasını kaydedip yeniden açın ve HTTP
 sunucusunu çalıştığı terminalde Ctrl+C ile durdurun.
 
-## T6 katılımcı oturumu
+## T6 ölçümünü tekrarlama
 
 AğPusula’yı ilk kez kullanan beş kişiye aynı görevleri verin. Uygulama
 açıkken `etiketler-30.pcapng` dosyasının yerini söyleyin. Katılımcıdan
@@ -164,6 +166,8 @@ dosyayı açmasını, yalnız DNS paketlerini görmesini ve yanıtı gözlenmeye
 sorgunun kanıt çerçevesini bulmasını isteyin. Her görevi yardım almadan
 tamamlayıp tamamlamadığını ve takıldığı adımı kaydedin. En az dört kişi
 üç görevi de bağımsız bitirirse T6 geçer.
+
+### Yeniden uygulama için kayıt şablonu
 
 | Katılımcı | Dosyayı açtı | DNS filtresi | Kanıt çerçevesi | Takıldığı görev |
 | --- | --- | --- | --- | --- |
@@ -181,4 +185,4 @@ Kontrollü DNS ve HTTP trafiğiyle **Başlat**, önizleme, **DNS** ve
 olarak kaydedin ve yeniden açın. Sentetik örnekte `yanitsiz.test`
 gözlemini anlatın, 1. çerçeveye geçin ve filtreli CSV’yi açın.
 İzni olmayan hesapla yardım metnini ve kapatma sonrası süreç denetimini
-gösterin. XFCE üzerinde sesli kayıt, masaüstü erişimiyle birlikte bekliyor.
+gösterin.
